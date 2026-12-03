@@ -1,0 +1,53 @@
+name: Atlas privacy publication script safety
+
+on:
+  push:
+    branches:
+      - atlas/delete-data-public-page-2026-12-04
+    paths:
+      - scripts/ops/publish-privacy.py
+      - docs/google-play/privacy-public.html
+      - .github/workflows/atlas-privacy-page-publisher-check.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publisher:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax, page, nginx config, and HTTPS retry tests (no live deployment)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/ops/publish-privacy.py
+          python3 - <<'PY'
+          import contextlib, importlib.util, io, pathlib
+          p = pathlib.Path('scripts/ops/publish-privacy.py')
+          spec = importlib.util.spec_from_file_location('atlas_privacy_publisher', p)
+          m = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(m)
+          page = pathlib.Path('docs/google-play/privacy-public.html').read_bytes()
+          assert b'Korsakov Atlas' in page
+          assert b'mailto:yuri@korsakovgroup.com' in page
+          assert b'Privacy Policy' in page and b'365-day' in page
+          assert m.SNIPPET_TEXT.count('location = /privacy') == 1
+          assert "alias /var/lib/atlas-public/privacy.html;" in m.SNIPPET_TEXT
+          calls = []
+          sequence = [('404', 0, False), ('200', 0, True)]
+          m.https_probe = lambda local, sha: (calls.append((local, sha)), sequence.pop(0))[1]
+          m.time.sleep = lambda n: None
+          with contextlib.redirect_stdout(io.StringIO()) as output:
+              assert m.wait_for_https(True, 'abc', attempts=3) is True
+          assert calls == [(True, 'abc'), (True, 'abc')]
+          assert 'LOCAL_TLS_ATTEMPT=1 HTTP=404' in output.getvalue()
+          assert 'LOCAL_CONTENT_MATCH=YES' in output.getvalue()
+          m.https_probe = lambda local, sha: ('403', 0, False)
+          with contextlib.redirect_stdout(io.StringIO()) as output:
+              assert m.wait_for_https(True, 'abc', attempts=3) is False
+          assert output.getvalue().count('HTTP=403') == 3
+          print('PASS publisher script syntax, preview page and local HTTPS retry/rollback gate')
+          PY
