@@ -105,11 +105,73 @@ def _rest_after_intent(text: str) -> tuple[str | None, str | None]:
     return None, None
 
 
+
+# Conservative RU travel-intention grammar: a stated plan is never a booking.
+# Preserve relative times verbatim; do not invent the departure date or city order.
+_RU_GO = re.compile(
+    r"^\s*(?:я\s+)?(?:поеду|еду|собираюсь\s+поехать|планирую\s+поехать|"
+    r"хочу\s+поехать)\s+(?:в|на)\s+(?P<rest>[^\n]+)$", re.I,
+)
+_RU_RELATIVE = re.compile(
+    r"\b(?:через\s+(?:неделю|две\s+недели|месяц|несколько\s+дней)|"
+    r"на\s+следующей\s+неделе|завтра|послезавтра)\b", re.I,
+)
+_RU_DETAIL = re.compile(
+    r"(?:[.,;]\s*|\s+)(?:конкретно|а\s+именно|в\s+частности)\s+в\s+"
+    r"(?P<detail>[^.!?]+)\s*$", re.I,
+)
+_RU_PLACE_ALIASES = {"грузию": "Грузия"}
+
+
+def _russian_plan(text: str, evidence: str) -> Parsed | None:
+    """Keep a guest's Russian intention as an unconfirmed plan.
+
+    Country is a destination; cities stay in a verbatim note, not booked stops.
+    Resolve dates and route ordering only after explicit guest clarification.
+    """
+    match = _RU_GO.fullmatch(text)
+    if not match:
+        return None
+    rest = match.group("rest")
+    detail = _RU_DETAIL.search(rest)
+    requested_cities = detail.group("detail").strip(" ,.;:-") if detail else None
+    if detail:
+        rest = rest[:detail.start()].strip(" ,.;:-")
+    relative = _RU_RELATIVE.search(rest)
+    relative_text = relative.group(0) if relative else None
+    if relative:
+        rest = (rest[:relative.start()] + rest[relative.end():]).strip(" ,.;:-")
+    place_evidence = rest.strip(" ,.;:-")
+    if not place_evidence or len(place_evidence) > 80 or len(place_evidence.split()) > 6:
+        return None
+    if any(c.isdigit() for c in place_evidence):
+        return None
+    if requested_cities and len(requested_cities) > 140:
+        return None
+    place = _RU_PLACE_ALIASES.get(place_evidence.casefold(), place_evidence)
+    result = Parsed("plan", doc_type="statement")
+    observations: list[tuple[str, object, str]] = [
+        ("text", text, evidence),
+        ("place", place, place_evidence),
+    ]
+    if relative_text:
+        observations.append(("timing_text", relative_text, relative_text))
+    if requested_cities:
+        observations.append(("note", requested_cities, requested_cities))
+    observations.append(("status_event", "state", evidence))
+    result.observations = observations
+    return result
+
+
 def parse(raw: str) -> Parsed | None:
     body = common.body(raw)
     if not body:
         return None
     text = " ".join(t for t, _ in body).strip()
+
+    russian = _russian_plan(text, "\n".join(line for _, line in body))
+    if russian is not None:
+        return russian
 
     origin = None
 
