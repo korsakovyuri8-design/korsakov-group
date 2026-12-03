@@ -69,14 +69,13 @@ diff --git a/atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/Main
      private static State processState;
      private State state;
      private LinearLayout root;
-@@ -89,6 +92,12 @@
+@@ -89,6 +92,11 @@
          String selectedId;
          String language;
          boolean welcomeCompleted;
 +        boolean exploreMap;
 +        boolean planMutation;
 +        boolean uncertainPlan;
-+        boolean exploreMap;
 +        JSONObject lastMobility;
 +        String mobilityPlanKey;
          String importText = "";
