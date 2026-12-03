@@ -115,6 +115,20 @@ jobs:
           print('Package: com.korsakovgroup.atlas; native version: 0.3.0 (4).')
           print('Debug package has .debug suffix; release AAB will remain unsigned.')
           PY
+      - name: Prefer Google-hosted Maven Central mirror to avoid rate limits
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('atlas-android-native/settings.gradle')
+          text = path.read_text(encoding='utf-8')
+          old = '        mavenCentral()\n'
+          if text.count(old) != 2:
+              raise SystemExit('Unexpected Gradle repositories; refusing to patch')
+          google_mirror = '        maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }\n'
+          path.write_text(text.replace(old, google_mirror + old), encoding='utf-8')
+          print('Enabled Google Cloud Maven Central mirror in plugin and dependency repositories')
+          PY
       - name: Set up JDK 17
         uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
         with:
@@ -167,7 +181,7 @@ jobs:
         with:
           name: atlas-native-reports-${{ github.run_number }}
           path: |
-            ${{ runner.temp }}/atlas-native-build-logs/
+            ${{ github.workspace }}/.atlas-native-build-logs/
             atlas-android-native/app/build/reports/
             atlas-android-native/app/build/test-results/
           if-no-files-found: warn
