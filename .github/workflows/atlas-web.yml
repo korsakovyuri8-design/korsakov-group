@@ -1,11 +1,7 @@
 name: Atlas web release checks
 
+# Historical TWA/web workflow retained as manual-only; the release gate is atlas-unified-ci.yml.
 on:
-  push:
-    branches: [atlas/google-play-v1]
-    paths: ["atlas-frontend/**", "hotelbot/**", ".github/workflows/atlas-web.yml"]
-  pull_request:
-    paths: ["atlas-frontend/**", "hotelbot/**", ".github/workflows/atlas-web.yml"]
   workflow_dispatch:
 
 permissions:
