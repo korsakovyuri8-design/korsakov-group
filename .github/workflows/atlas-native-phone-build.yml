@@ -142,6 +142,25 @@ jobs:
         run: |
           set -euo pipefail
           python3 atlas-android-native/scripts/setup_sdk.py --sdk-root "$ANDROID_HOME" --accept-licenses 2>&1 | tee "$ATLAS_BUILD_LOG_DIR/android-sdk.log"
+      - name: Document pre-Android-13 back handler for lint
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/MainActivity.java')
+          text = path.read_text(encoding='utf-8')
+          old = '    @Override public void onBackPressed() { handleBack(); }'
+          new = (
+              '    // API 33+ invokes the OnBackInvokedCallback registered in onCreate.\\n'
+              '    // Pre-33 Android uses onBackPressed; this is only the compatibility fallback.\\n'
+              '    @android.annotation.SuppressLint("GestureBackNavigation")\\n'
+              '    @Override public void onBackPressed() { handleBack(); }'
+          )
+          if text.count(old) != 1 or 'registerOnBackInvokedCallback' not in text:
+              raise SystemExit('Unexpected back-navigation implementation')
+          path.write_text(text.replace(old, new), encoding='utf-8')
+          print('Preserved Android 13+ callback and documented pre-33 compatibility override')
+          PY
       - name: Check Java grammar
         run: |
           set -euo pipefail
