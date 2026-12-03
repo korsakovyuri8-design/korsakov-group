@@ -1,0 +1,795 @@
+diff --git a/atlas-android-native/README.md b/atlas-android-native/README.md
+--- a/atlas-android-native/README.md
++++ b/atlas-android-native/README.md
+@@ -1,7 +1,7 @@
+-# Korsakov Atlas — native Android 0.3.2 source
++# Korsakov Atlas — native Android 0.4.0 source
+ 
+ **Status: native client source, not an installable release. No new APK/AAB has been built.**
+-Package `com.korsakovgroup.atlas`, proposed version `0.3.2`, versionCode `6`.
++Package `com.korsakovgroup.atlas`, proposed version `0.4.0`, versionCode `7`.
+ This client uses platform Android Views and a direct HTTPS API client. The startup
+ path does not use TWA, Custom Tabs, WebView, or a remote HTML application.
+ 
+@@ -140,3 +140,12 @@
+   ordinary restarts and compatible in-place updates.
+ - Uninstalling or clearing app data resets this no-backup app's preferences.
+ - Incoming Android shares are deferred until welcome setup is completed.
++
++## Native feature transfer v0.4.0
++- Added an Explore tab with server-derived route overview, local journey sketch, and explicit addresses for hand-off to an external map app after a tap.
++- Added server-derived free-window and discovery results with clear demo/not-live disclaimers. Changes that invalidate windows hide suggestions.
++- Added explicit plan clarification actions for date, place role, overnight intent, origin and arrival time; responses are stored on the backend, then on the phone.
++- Added optional estimated road route and a read-only transport-mode comparison. Neither is a booking, a live-traffic estimate or a provider availability guarantee.
++- Mutation failure is treated as uncertain; the next operation requires a refresh to avoid blind repeated mutations.
++- The complete geographic map, live discover inventory and real transfer bookings remain server/provider integration work; native UI does not fabricate missing data.
++- Release AAB still requires the existing owner's upload keystore. Never publish an unsigned AAB to Google Play or generate a replacement upload key without coordinating the registered key.
+diff --git a/atlas-android-native/app/build.gradle b/atlas-android-native/app/build.gradle
+--- a/atlas-android-native/app/build.gradle
++++ b/atlas-android-native/app/build.gradle
+@@ -39,8 +39,8 @@
+         applicationId 'com.korsakovgroup.atlas'
+         minSdk 24
+         targetSdk 36
+-        versionCode 6
+-        versionName '0.3.2'
++        versionCode 7
++        versionName '0.4.0'
+     }
+ 
+     signingConfigs {
+@@ -81,4 +81,5 @@
+ 
+ dependencies {
+     testImplementation 'junit:junit:4.13.2'
++    testImplementation 'org.json:json:20240303'
+ }
+diff --git a/atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/MainActivity.java b/atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/MainActivity.java
+--- a/atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/MainActivity.java
++++ b/atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/MainActivity.java
+@@ -37,9 +37,12 @@
+ import android.widget.Toast;
+ 
+ import com.korsakovgroup.atlas.data.AtlasApi;
++import com.korsakovgroup.atlas.data.AtlasApi.PlanAction;
+ import com.korsakovgroup.atlas.data.TripRecord;
+ import com.korsakovgroup.atlas.data.TripStore;
+ import com.korsakovgroup.atlas.ui.AtlasIcon;
++import com.korsakovgroup.atlas.ui.TripExplore;
++import com.korsakovgroup.atlas.ui.JourneySketchView;
+ import com.korsakovgroup.atlas.ui.TripPresentation;
+ 
+ import org.json.JSONArray;
+@@ -70,7 +73,7 @@
+     private static final int PDF_REQUEST = 401;
+     private static final int MAX_PDF = 5 * 1024 * 1024;
+     private static final int MAX_TEXT_CHARS = 150 * 1024;
+-    private static final int TODAY = 0, TRIP = 1, IMPORT = 2, SETTINGS = 3;
++    private static final int TODAY = 0, TRIP = 1, IMPORT = 2, SETTINGS = 3, EXPLORE = 4;
+     private static State processState;
+     private State state;
+     private LinearLayout root;
+@@ -89,6 +92,12 @@
+         String selectedId;
+         String language;
+         boolean welcomeCompleted;
++        boolean exploreMap;
++        boolean planMutation;
++        boolean uncertainPlan;
++        boolean exploreMap;
++        JSONObject lastMobility;
++        String mobilityPlanKey;
+         String importText = "";
+         String newTripLabel = "";
+         Uri pdfUri;
+@@ -136,8 +145,9 @@
+         final TripRecord record;
+         final List<TripRecord> records;
+         final JSONArray outcomes;
+-        Saved(TripRecord record, List<TripRecord> records, JSONArray outcomes) {
+-            this.record = record; this.records = records; this.outcomes = outcomes;
++        final JSONObject mobility;
++        Saved(TripRecord record, List<TripRecord> records, JSONArray outcomes, JSONObject mobility) {
++            this.record = record; this.records = records; this.outcomes = outcomes; this.mobility=mobility;
+         }
+     }
+ 
+@@ -256,14 +266,21 @@
+                     s.busy = false;
+                     s.progress = "";
+                     s.noticeError = true;
++                    if (s.planMutation && !(error instanceof AtlasApi.ApiException && ((AtlasApi.ApiException) error).outcomeUncertain)) s.planMutation=false;
+                     if (error instanceof SaveFailure) {
+                         s.pendingSave = ((SaveFailure) error).pending;
+                         s.notice = tr(s, "Сервер обработал запрос, но поездку не удалось сохранить на телефоне. Повторите сохранение ниже; документ повторно не отправляется.",
+                                 "The server processed the request, but this phone could not save the trip. Retry saving below; your document will not be sent again.");
+                     } else if (error instanceof AtlasApi.ApiException && ((AtlasApi.ApiException) error).outcomeUncertain && mutation) {
+-                        s.uncertainImport = true;
+-                        s.notice = tr(s, "Не удалось подтвердить результат отправки. Сервер мог принять документ. Если это существующая поездка, сначала обновите её.",
+-                                "The upload result could not be confirmed. The server may have received the document. Refresh an existing trip before trying again.");
++                        if (s.planMutation) {
++                            s.uncertainPlan = true;
++                            s.notice = tr(s, "Изменение плана могло сохраниться на сервере. Сначала обновите поездку, прежде чем повторять действие.",
++                                    "The planning change may have been saved. Refresh the trip before trying again.");
++                        } else {
++                            s.uncertainImport = true;
++                            s.notice = tr(s, "Не удалось подтвердить результат отправки. Сервер мог принять документ. Если это существующая поездка, сначала обновите её.",
++                                    "The upload result could not be confirmed. The server may have received the document. Refresh an existing trip before trying again.");
++                        }
+                     } else {
+                         s.notice = errorMessage(s, error);
+                     }
+@@ -300,7 +317,7 @@
+     private static Saved saveResponse(TripStore store, String label, AtlasApi.Result result) throws IOException {
+         try {
+             TripRecord record = store.save(label, result.session, result.trip);
+-            return new Saved(record, store.list(), result.understood);
++            return new Saved(record, store.list(), result.understood, result.mobility);
+         } catch (IOException error) {
+             throw new SaveFailure(new PendingSave(label, result), error);
+         }
+@@ -316,6 +333,10 @@
+         select(s, value.record.id);
+         s.pendingSave = null;
+         s.uncertainImport = false;
++        s.lastMobility=null;
++        s.uncertainPlan=false;
++        s.planMutation=false;
++        s.mobilityPlanKey=null;
+         s.uncertainSession = null;
+     }
+ 
+@@ -403,6 +424,7 @@
+         if (state.tab == TODAY) renderToday();
+         else if (state.tab == TRIP) renderTrip();
+         else if (state.tab == IMPORT) renderImport();
++        else if (state.tab == EXPLORE) renderExplore();
+         else renderSettings();
+         addNavigation();
+         root.requestApplyInsets();
+@@ -599,6 +621,7 @@
+             add(body,summary,20,18);
+         }
+         renderAttention(trip);
++        add(body,button(tr("Маршрут и свободное время", "Journey and free time"),false,() -> openExplore(true)),8,8);
+         JSONArray nextSteps=arr(trip,"next");
+         if (nextSteps.length()>0) {
+             section(tr("Что дальше", "Next steps"));
+@@ -649,6 +672,8 @@
+         }
+         heading(record.label);
+         cacheNote(record);
++        add(body,button(tr("Посмотреть маршрут", "Route overview"),false,() -> openExplore(true)),4,6);
++        add(body,button(tr("Свободное время", "Free time"),false,() -> openExplore(false)),0,12);
+         List<TripPresentation.Booking> bookings=TripPresentation.bookings(record.trip,ru());
+         section(tr("Бронирования и планы", "Bookings and plans"));
+         if (bookings.isEmpty()) paragraph(tr("В этой поездке пока нет бронирований.", "No bookings in this trip yet."));
+@@ -659,6 +684,7 @@
+             if (!booking.when.isEmpty()) add(c,text(booking.when,15,INK),0,6);
+             add(c,text(booking.status,13,MUTED),0,10);
+             add(c,button(tr("Детали", "Details"),false,() -> showBooking(booking)),0,0);
++            if (booking.plan && !booking.key.isEmpty()) addPlanActions(c, record, booking.key);
+             add(body,c,0,14);
+         }
+         add(body,button(tr("Добавить бронирование", "Add a booking"),true,() -> showTab(IMPORT)),8,20);
+@@ -681,6 +707,236 @@
+                 add(body,c,0,10);
+             }
+         }
++    }
++
++    private void openExplore(boolean map) {
++        state.exploreMap=map;
++        showTab(EXPLORE);
++    }
++
++    /** Discover shows server-sourced free windows only; the map is an honest route sketch. */
++    private void renderExplore() {
++        eyebrow(tr("МАРШРУТ И ОТКРЫТИЯ", "JOURNEY & DISCOVER"));
++        heading(tr("Исследуйте поездку.", "Explore your journey."));
++        TripRecord record=current();
++        if (record==null) {
++            paragraph(tr("Добавьте билет или подтверждение отеля, чтобы построить обзор маршрута.",
++                    "Add a flight or hotel confirmation to build your journey overview."));
++            add(body,button(tr("Добавить бронирование", "Add a booking"),true,()->showTab(IMPORT)),8,0);
++            return;
++        }
++        cacheNote(record);
++        LinearLayout choices=horizontal();
++        choices.addView(button(tr("Маршрут","Route"),state.exploreMap,()->openExplore(true)),new LinearLayout.LayoutParams(0,dp(52),1));
++        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(52),1);p.setMarginStart(dp(8));
++        choices.addView(button(tr("Свободное время","Free time"),!state.exploreMap,()->openExplore(false)),p);
++        add(body,choices,4,18);
++        if (state.exploreMap) renderRouteOverview(record);
++        else renderDiscover(record);
++    }
++
++    private void renderRouteOverview(TripRecord record) {
++        List<String> locations=TripExplore.route(record.trip);
++        section(tr("По маршруту", "Along the journey"));
++        if (locations.isEmpty()) {
++            paragraph(tr("Пока нет подтверждённой последовательности мест. Atlas не будет придумывать маршрут.",
++                    "No proven sequence of places yet. Atlas will not invent a route."));
++        } else {
++            add(body,new JourneySketchView(this,locations),0,10);
++            paragraph(tr("Схема поездки, не географическая карта. Масштаб, расстояния и время движения не рассчитаны.",
++                    "Schematic route, not a geographic map. Distances, scale and travel times are not calculated."));
++            for(int i=0;i<locations.size();i++) {
++                LinearLayout c=card();
++                add(c,text((i+1)+"  "+locations.get(i),17,INK),0,2);
++                add(body,c,0,8);
++            }
++        }
++        List<String> addresses=TripExplore.addressQueries(record.trip);
++        if(!addresses.isEmpty()) {
++            section(tr("Адреса из бронирований", "Addresses from bookings"));
++            paragraph(tr("При открытии адреса он будет передан установленному картографическому приложению.",
++                    "Opening an address shares it with the map app you choose."));
++            for(String address: addresses) {
++                LinearLayout c=card();
++                add(c,text(address,15,INK),0,8);
++                add(c,button(tr("Открыть в картах", "Open in maps"),false,()->openAddressMap(address)),0,0);
++                add(body,c,0,10);
++            }
++        }
++    }
++
++    private void openAddressMap(String address) {
++        if (state.busy || address==null || address.trim().isEmpty()) return;
++        Uri uri=Uri.parse("geo:0,0?q="+Uri.encode(address.trim()));
++        Intent intent=new Intent(Intent.ACTION_VIEW,uri);
++        try { startActivity(intent); }
++        catch(ActivityNotFoundException error) {
++            notice(tr("На телефоне нет приложения карт.","No map application is installed."),true);
++        }
++    }
++
++    private void renderDiscover(TripRecord record) {
++        section(tr("Что подходит по времени", "Things that fit your time"));
++        TripExplore.FreeWindow window=TripExplore.window(record.trip);
++        if(window==null) {
++            paragraph(tr("Для предложений нужны два надёжно определённых события и промежуток между ними.",
++                    "Atlas needs two reliably timed events and the window between them before suggesting anything."));
++            return;
++        }
++        if(window.held) {
++            paragraph(tr("Из-за изменения поездки расчёт свободного времени приостановлен. Обновите бронирования и поездку.",
++                    "A trip change has put your free time on hold. Update your bookings and refresh your trip."));
++            return;
++        }
++        if(!window.headline.isEmpty()) paragraph(window.headline);
++        if(!window.start.isEmpty() || !window.end.isEmpty())
++            add(body,text(window.day+"  "+window.start+" – "+window.end,17,INK),0,14);
++        if(window.suggestions.isEmpty()) {
++            paragraph(tr("Подходящие варианты пока не найдены.", "Nothing that fits has been found yet."));
++            return;
++        }
++        paragraph(tr("Предложения рассчитаны по данным Atlas и могут быть демонстрационными. Это не подтверждение доступности или бронирование. Проверьте актуальные часы перед посещением.",
++                "These are Atlas planning suggestions and may be demo data. They are not live availability or a booking. Check current opening hours before visiting."));
++        for(TripExplore.Suggestion suggestion:window.suggestions) {
++            LinearLayout c=card();
++            if(!suggestion.category.isEmpty())add(c,text(suggestion.category,12,MUTED),0,8);
++            add(c,serif(suggestion.name,23),0,8);
++            String visit=TripPresentation.join(" – ",suggestion.from,suggestion.to);
++            if(!visit.isEmpty())add(c,text(tr("Время: ","Visit: ")+visit,15,INK),0,6);
++            if(!suggestion.walkThere.isEmpty()||!suggestion.walkOn.isEmpty())
++                add(c,text(tr("Пешком, оценка (мин): ","Walking estimate (min): ")+
++                        TripPresentation.join(" / ",suggestion.walkThere,suggestion.walkOn),13,MUTED),0,6);
++            add(body,c,0,12);
++        }
++    }
++
++    private JSONObject statedPlan(TripRecord record, String planKey) {
++        JSONArray items=arr(record.trip,"items");
++        for(int i=0;i<items.length();i++){
++            JSONObject item=items.optJSONObject(i);
++            if(item!=null && "plan".equals(str(item,"kind")) && planKey.equals(str(item,"key")))return item;
++        }
++        return null;
++    }
++
++    /** Planning facts are guest statements, never a booking or supplier confirmation. */
++    private void addPlanActions(LinearLayout box, TripRecord record, String key) {
++        JSONObject item=statedPlan(record,key);
++        if(item==null)return;
++        JSONObject detail=item.optJSONObject("detail");
++        JSONObject planning=detail==null?null:detail.optJSONObject("planning");
++        JSONArray needs=planning==null?null:planning.optJSONArray("needs");
++        if(needs==null||needs.length()==0)return;
++        add(box,text(tr("Планирование — не бронирование", "Planning — not a booking"),12,MUTED),12,7);
++        java.util.HashSet<String> seen=new java.util.HashSet<>();
++        for(int i=0;i<needs.length();i++){
++            JSONObject need=needs.optJSONObject(i);
++            String code=str(need,"code");
++            if(code.isEmpty()||!seen.add(code))continue;
++            switch(code) {
++                case "date_unknown":
++                    add(box,button(tr("Уточнить дату", "Set date"),false,()->planInput(key,PlanAction.DATE)),4,0);break;
++                case "place_role_unknown":
++                    add(box,button(tr("Это место события или ночлега?", "Event or place to stay?"),false,()->planRole(key)),4,0);break;
++                case "overnight_stay_unknown":
++                    add(box,button(tr("Планируется ночлег?", "Will you stay overnight?"),false,()->planStay(key)),4,0);break;
++                case "arrival_origin_unknown": case "arrival_origin_unresolved":
++                    add(box,button(tr("Уточнить место отправления", "Set your starting point"),false,()->planInput(key,PlanAction.ORIGIN)),4,0);break;
++                case "arrival_time_unknown":
++                    add(box,button(tr("Уточнить время прибытия", "Set arrival time"),false,()->planInput(key,PlanAction.ARRIVAL_TIME)),4,0);break;
++                case "arrival_transport_unconfirmed":
++                    add(box,button(tr("Оценить автомобильный маршрут", "Estimate road route"),false,()->confirmRoute(key)),4,0);
++                    add(box,button(tr("Сравнить варианты транспорта", "Compare transport modes"),false,()->updatePlan(key,PlanAction.MOBILITY,null)),4,0);
++                    break;
++                case "accommodation_unconfirmed":
++                    add(box,button(tr("Добавить подтверждение отеля", "Import hotel confirmation"),false,()->showTab(IMPORT)),4,0);break;
++                default: break;
++            }
++        }
++        if(key.equals(state.mobilityPlanKey) && state.lastMobility!=null) renderMobility(box,state.lastMobility);
++        JSONObject route=detail.optJSONObject("route_plan");
++        if(route!=null) {
++            add(box,text(tr("Оценка маршрута — не заказ транспорта", "Route estimate — not a transport booking"),12,MUTED),12,7);
++            for(String field:new String[]{"leave_by_local","drive_minutes","distance_km","buffer_minutes","timezone"}){
++                Object v=route.opt(field);
++                if(v instanceof String||v instanceof Number) add(box,text(field.replace('_',' ')+": "+v,13,INK),0,5);
++            }
++        }
++    }
++
++    private void renderMobility(LinearLayout box, JSONObject comparison) {
++        JSONArray modes=comparison.optJSONArray("modes");
++        if(modes==null||modes.length()==0){add(box,text(tr("Варианты пока не получены.","No modes returned."),13,MUTED),10,0);return;}
++        add(box,text(tr("Статус провайдера ≠ подтверждённая бронь", "Provider status ≠ confirmed booking"),13,MUTED),12,7);
++        for(int i=0;i<modes.length();i++){
++            JSONObject mode=modes.optJSONObject(i);if(mode==null)continue;
++            String desc=str(mode,"mode").replace('_',' ')+": "+str(mode,"status");
++            String reason=str(mode,"reason");
++            if(!reason.isEmpty())desc+=" ("+reason+")";
++            add(box,text(desc,13,INK),0,7);
++        }
++    }
++
++    private void planRole(String key) {
++        if(!canChange())return;
++        String[] titles={tr("Место события","Event venue"),tr("Место ночлега","Accommodation"),tr("И то и другое","Both")};
++        String[] values={"venue","stay","both"};
++        new AlertDialog.Builder(this).setTitle(tr("Как используется это место?", "How will you use this place?"))
++                .setItems(titles,(d,idx)->updatePlan(key,PlanAction.ROLE,values[idx]))
++                .setNegativeButton(tr("Отмена","Cancel"),null).show();
++    }
++
++    private void planStay(String key) {
++        if(!canChange())return;
++        new AlertDialog.Builder(this).setTitle(tr("Нужен ночлег?","Do you need an overnight stay?"))
++                .setPositiveButton(tr("Да","Yes"),(d,w)->updatePlan(key,PlanAction.STAY_INTENT,true))
++                .setNeutralButton(tr("Нет","No"),(d,w)->updatePlan(key,PlanAction.STAY_INTENT,false))
++                .setNegativeButton(tr("Отмена","Cancel"),null).show();
++    }
++
++    private void planInput(String key, PlanAction action) {
++        if(!canChange())return;
++        String title=action==PlanAction.DATE?tr("Дата поездки","Trip date"):
++                action==PlanAction.ORIGIN?tr("Откуда вы отправляетесь?","Where are you coming from?"):
++                tr("Время, к которому нужно прибыть","Arrival deadline");
++        String hint=action==PlanAction.DATE?"2026-12-15":action==PlanAction.ORIGIN?tr("Город или адрес","City or address"):"18:30";
++        EditText entry=field(hint,false);
++        entry.setFilters(new InputFilter[]{new InputFilter.LengthFilter(120)});
++        LinearLayout wrap=vertical();wrap.setPadding(dp(20),dp(10),dp(20),0);add(wrap,entry,8,8);
++        new AlertDialog.Builder(this).setTitle(title).setView(wrap)
++                .setPositiveButton(tr("Сохранить","Save"),(d,w)->{
++                    String v=entry.getText().toString().trim();
++                    boolean valid=!v.isEmpty()&&v.length()<=120;
++                    if(action==PlanAction.DATE)valid=valid && v.matches("\\d{4}-\\d{2}-\\d{2}");
++                    if(action==PlanAction.ARRIVAL_TIME)valid=valid && v.matches("(?:[01]\\d|2[0-3]):[0-5]\\d");
++                    if(!valid)notice(tr("Проверьте формат: ","Check the format: ")+hint,true);
++                    else updatePlan(key,action,v);
++                }).setNegativeButton(tr("Отмена","Cancel"),null).show();
++    }
++
++    private void confirmRoute(String key) {
++        if(!canChange())return;
++        new AlertDialog.Builder(this).setTitle(tr("Оценка маршрута","Route estimate"))
++                .setMessage(tr("Для оценки Atlas отправит координаты известных пунктов в сервис маршрутизации. Это приблизительное время без учёта дорожной обстановки и не заказ транспорта.",
++                        "Atlas will send known start and destination coordinates to a route service. This is an estimate without live traffic, not a transport booking."))
++                .setPositiveButton(tr("Рассчитать","Estimate"),(d,w)->updatePlan(key,PlanAction.ROUTE,null))
++                .setNegativeButton(tr("Отмена","Cancel"),null).show();
++    }
++
++    private void updatePlan(String key, PlanAction action, Object value) {
++        if(!canChange())return;
++        TripRecord record=current();if(record==null)return;
++        final AtlasApi api=api();final TripStore store=state.store;
++        state.planMutation=true;
++        work(tr("Обновляем план…","Updating plan…"),true,
++            ()->saveResponse(store,record.label,api.updatePlan(record.session,key,action,value)),
++            (s,saved)->{
++                applySaved(s,saved);
++                if(action==PlanAction.MOBILITY){s.lastMobility=saved.mobility;s.mobilityPlanKey=key;}
++                s.tab=TRIP;
++                s.notice=tr(s,"Ответ сохранён. План не является подтверждённой бронью.",
++                        "Your answer was saved. A plan is not a confirmed booking.");
++            });
+     }
+ 
+     private void showBooking(TripPresentation.Booking booking) {
+@@ -995,19 +1251,20 @@
+         new AlertDialog.Builder(this).setTitle(tr("Ваши поездки","Your trips"))
+                 .setItems(names,(d,which)->{
+                     if (which==records.size()) newTrip();
+-                    else {select(state,records.get(which).id);state.tab=TRIP;state.notice="";redraw();}
++                    else {select(state,records.get(which).id);state.tab=TRIP;state.notice="";state.lastMobility=null;state.mobilityPlanKey=null;redraw();}
+                 }).setNegativeButton(tr("Закрыть","Close"),null).show();
+     }
+ 
+     private void newTrip() {
+         if (!canChange()) return;
+-        select(state,null);state.tab=IMPORT;state.notice="";
++        select(state,null);state.tab=IMPORT;state.notice="";state.lastMobility=null;state.mobilityPlanKey=null;
+         state.uncertainImport=false;state.uncertainSession=null;
+         redraw();
+     }
+ 
+     private boolean canChange() {
+         if (state.busy || !state.loaded) return false;
++        if (state.uncertainPlan) {notice(tr("Сначала обновите поездку: предыдущий ответ сервера был потерян.","Refresh the trip first: the previous server response was lost."),true);return false;}
+         if (state.pendingSave!=null) {notice(tr("Сначала сохраните полученную поездку на телефон.","Save the received trip to this phone first."),true);return false;}
+         return true;
+     }
+@@ -1030,17 +1287,18 @@
+     private void addNavigation() {
+         navBar=horizontal();navBar.setPadding(dp(6),dp(7),dp(6),dp(7));
+         navBar.setBackground(shape(SURFACE,26,LINE));
+-        String[] labels={tr("Сегодня","Today"),tr("Поездка","Trip"),tr("Импорт","Import"),tr("Настройки","Settings")};
+-        for (int i=0;i<4;i++) {
+-            final int tab=i;
++        int[] tabs={TODAY,TRIP,IMPORT,EXPLORE,SETTINGS};
++        String[] labels={tr("Сегодня","Today"),tr("Поездка","Trip"),tr("Импорт","Import"),tr("Обзор","Explore"),tr("Настройки","Settings")};
++        for (int i=0;i<tabs.length;i++) {
++            final int tab=tabs[i];
+             LinearLayout cell=vertical();cell.setGravity(Gravity.CENTER);
+             cell.setPadding(dp(2),dp(8),dp(2),dp(6));
+-            cell.setBackground(new RippleDrawable(ColorStateList.valueOf(LINE),shape(state.tab==i?SELECTED:SURFACE,20,Color.TRANSPARENT),null));
++            cell.setBackground(new RippleDrawable(ColorStateList.valueOf(LINE),shape(state.tab==tab?SELECTED:SURFACE,20,Color.TRANSPARENT),null));
+             cell.setClickable(true);cell.setFocusable(true);cell.setEnabled(!state.busy);
+             cell.setAlpha(state.busy?0.55f:1f);cell.setContentDescription(labels[i]);
+             cell.setOnClickListener(v->showTab(tab));
+-            cell.addView(new AtlasIcon(this,i,state.tab==i?INK:MUTED),new LinearLayout.LayoutParams(dp(23),dp(23)));
+-            TextView label=text(labels[i],11,state.tab==i?INK:MUTED);label.setGravity(Gravity.CENTER);
++            cell.addView(new AtlasIcon(this,tab,state.tab==tab?INK:MUTED),new LinearLayout.LayoutParams(dp(23),dp(23)));
++            TextView label=text(labels[i],10,state.tab==tab?INK:MUTED);label.setGravity(Gravity.CENTER);
+             add(cell,label,4,0);
+             navBar.addView(cell,new LinearLayout.LayoutParams(0,-2,1));
+         }
+diff --git a/atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/data/AtlasApi.java b/atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/data/AtlasApi.java
+--- a/atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/data/AtlasApi.java
++++ b/atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/data/AtlasApi.java
+@@ -35,10 +35,12 @@
+         public final String session;
+         public final JSONObject trip;
+         public final JSONArray understood;
+-        private Result(String session, JSONObject trip, JSONArray understood) {
++        public final JSONObject mobility;
++        private Result(String session, JSONObject trip, JSONArray understood, JSONObject mobility) {
+             this.session = session;
+             this.trip = trip;
+             this.understood = understood;
++            this.mobility = mobility;
+         }
+     }
+ 
+@@ -111,6 +113,43 @@
+             if (!Boolean.TRUE.equals(reply.opt("ok"))) throw error(0, "reset_unconfirmed", true, language);
+         } catch (JSONException error) {
+             throw error(0, "reset_unconfirmed", true, language);
++        }
++    }
++
++
++    public enum PlanAction { ROLE, DATE, STAY_INTENT, ORIGIN, ARRIVAL_TIME, ROUTE, MOBILITY }
++
++    /** Mutate only a named server plan with explicit user consent; no automatic retry on timeout. */
++    public Result updatePlan(String session, String planKey, PlanAction action, Object value) throws IOException {
++        requireToken(session, defaultLanguage);
++        if (planKey == null || planKey.trim().isEmpty() || planKey.length() > 512 ||
++                planKey.indexOf('\n') >= 0 || planKey.indexOf('\r') >= 0 || action == null)
++            throw error(400, "invalid_text", false, defaultLanguage);
++        final String route;
++        final String field;
++        switch (action) {
++            case ROLE: route="/demo/plan/role"; field="role"; break;
++            case DATE: route="/demo/plan/date"; field="value"; break;
++            case STAY_INTENT: route="/demo/plan/stay-intent"; field="value"; break;
++            case ORIGIN: route="/demo/plan/origin"; field="origin"; break;
++            case ARRIVAL_TIME: route="/demo/plan/arrival-time"; field="value"; break;
++            case ROUTE: route="/demo/plan/route"; field=null; break;
++            case MOBILITY: route="/demo/plan/mobility"; field=null; break;
++            default: throw error(400, "invalid_text", false, defaultLanguage);
++        }
++        if (action == PlanAction.STAY_INTENT) {
++            if (!(value instanceof Boolean)) throw error(400, "invalid_text", false, defaultLanguage);
++        } else if (field != null) {
++            if (!(value instanceof String) || ((String) value).trim().isEmpty() ||
++                    ((String) value).length()>240) throw error(400, "invalid_text", false, defaultLanguage);
++        }
++        try {
++            JSONObject payload=new JSONObject().put("session",session).put("plan_key",planKey);
++            if(field!=null)payload.put(field,value);
++            return result(request("POST",route,payload.toString().getBytes(StandardCharsets.UTF_8),
++                    "application/json; charset=utf-8",session,defaultLanguage,defaultTimezone),session,false,defaultLanguage);
++        } catch(JSONException exception) {
++            throw error(400, "invalid_text", false, defaultLanguage);
+         }
+     }
+ 
+@@ -152,7 +191,7 @@
+                 || !(trip.opt("attention") instanceof JSONArray)) {
+             throw error(0, "invalid_response", isImport, language);
+         }
+-        return new Result(session, trip, outcomes);
++        return new Result(session, trip, outcomes, envelope.optJSONObject("mobility"));
+     }
+ 
+     private static JSONObject request(String method, String path, byte[] body, String contentType,
+diff --git a/atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/ui/AtlasIcon.java b/atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/ui/AtlasIcon.java
+--- a/atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/ui/AtlasIcon.java
++++ b/atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/ui/AtlasIcon.java
+@@ -37,6 +37,12 @@
+         } else if (kind == 2) {
+             canvas.drawRoundRect(4,3,20,21,2,2,paint);
+             canvas.drawLine(12,7,12,17,paint); canvas.drawLine(7,12,17,12,paint);
++        } else if (kind == 4) {
++            canvas.drawCircle(12,12,9,paint);
++            canvas.drawLine(8,16,11,9,paint);
++            canvas.drawLine(11,9,16,8,paint);
++            canvas.drawLine(16,8,13,15,paint);
++            canvas.drawLine(13,15,8,16,paint);
+         } else {
+             canvas.drawCircle(12,7.5f,3.5f,paint);
+             canvas.drawArc(5,13,19,25,180,180,false,paint);
+diff --git a/atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/ui/JourneySketchView.java b/atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/ui/JourneySketchView.java
+new file mode 100644
+--- /dev/null
++++ b/atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/ui/JourneySketchView.java
+@@ -0,0 +1,58 @@
++package com.korsakovgroup.atlas.ui;
++
++import android.content.Context;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.Paint;
++import android.graphics.RectF;
++import android.view.View;
++import java.util.ArrayList;
++import java.util.List;
++
++/** Native schematic trip view, deliberately not a geographic map or live navigation. */
++public final class JourneySketchView extends View {
++    private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
++    private final List<String> stops=new ArrayList<>();
++    private final int navy=Color.rgb(14,47,59);
++    private final int warm=Color.rgb(247,244,236);
++    private final int muted=Color.rgb(103,112,113);
++    public JourneySketchView(Context context, List<String> values) {
++        super(context);
++        stops.addAll(values);
++        setContentDescription("Journey overview, schematic only, not to scale");
++        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
++    }
++    @Override protected void onMeasure(int widthSpec,int heightSpec) {
++        int width=MeasureSpec.getSize(widthSpec);
++        int height=(int)(160*getResources().getDisplayMetrics().density);
++        setMeasuredDimension(width,resolveSize(height,heightSpec));
++    }
++    @Override protected void onDraw(Canvas c) {
++        super.onDraw(c);
++        float d=getResources().getDisplayMetrics().density;
++        paint.setColor(warm); paint.setStyle(Paint.Style.FILL);
++        c.drawRoundRect(new RectF(0,0,getWidth(),getHeight()),18*d,18*d,paint);
++        int n=stops.size(); if(n==0)return;
++        float left=22*d,right=getWidth()-22*d,y=getHeight()*.48f;
++        if(n>1){
++            paint.setColor(0xff91a5a2);paint.setStrokeWidth(2*d);paint.setStyle(Paint.Style.STROKE);
++            c.drawLine(left,y,right,y,paint); paint.setStyle(Paint.Style.FILL);
++        }
++        paint.setTextAlign(Paint.Align.CENTER);
++        int visible=Math.min(5,n);
++        for(int i=0;i<visible;i++) {
++            int index=visible==1?0:(int)Math.round(i*(n-1d)/(visible-1));
++            float x=visible==1?getWidth()*.5f:left+(right-left)*i/(visible-1f);
++            paint.setColor(Color.WHITE);c.drawCircle(x,y,7*d,paint);
++            paint.setColor(navy);c.drawCircle(x,y,4*d,paint);
++            String label=stops.get(index);
++            if(label.length()>15)label=label.substring(0,14)+"…";
++            paint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
++            paint.setTextSize(visible>3?10*d:12*d);
++            paint.setColor(navy);
++            c.drawText(label,x,y-15*d,paint);
++            paint.setColor(muted);paint.setTextSize(10*d);
++            c.drawText(Integer.toString(index+1),x,y+25*d,paint);
++        }
++    }
++}
+diff --git a/atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/ui/TripExplore.java b/atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/ui/TripExplore.java
+new file mode 100644
+--- /dev/null
++++ b/atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/ui/TripExplore.java
+@@ -0,0 +1,113 @@
++package com.korsakovgroup.atlas.ui;
++
++import org.json.JSONArray;
++import org.json.JSONObject;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++
++/** Read-only journey and free-window projection of server-proven trip data.
++ *  No coordinates, provider availability, prices or opening hours are inferred.
++ */
++public final class TripExplore {
++    private TripExplore() { }
++
++    public static final class Suggestion {
++        public final String name;
++        public final String category;
++        public final String from;
++        public final String to;
++        public final String walkThere;
++        public final String walkOn;
++        public Suggestion(String name, String category, String from, String to,
++                          String walkThere, String walkOn) {
++            this.name=name; this.category=category; this.from=from; this.to=to;
++            this.walkThere=walkThere; this.walkOn=walkOn;
++        }
++    }
++
++    public static final class FreeWindow {
++        public final String day;
++        public final String headline;
++        public final String start;
++        public final String end;
++        public final String from;
++        public final String to;
++        public final boolean held;
++        public final List<Suggestion> suggestions;
++        public FreeWindow(String day, String headline, String start, String end,
++                          String from, String to, boolean held, List<Suggestion> suggestions) {
++            this.day=day; this.headline=headline; this.start=start; this.end=end;
++            this.from=from; this.to=to; this.held=held;
++            this.suggestions=Collections.unmodifiableList(new ArrayList<>(suggestions));
++        }
++    }
++
++    public static List<String> route(JSONObject trip) {
++        JSONArray raw=trip==null?null:trip.optJSONArray("route");
++        List<String> names=new ArrayList<>();
++        if (raw==null) return names;
++        for (int i=0;i<raw.length() && names.size()<12;i++) {
++            Object v=raw.opt(i);
++            if (!(v instanceof String)) continue;
++            String value=((String)v).trim();
++            if (value.isEmpty()||value.length()>120||value.equals(names.isEmpty()?null:names.get(names.size()-1))) continue;
++            names.add(value);
++        }
++        return names;
++    }
++
++    private static String val(JSONObject item,String key) {
++        Object v=item==null?null:item.opt(key);
++        return v instanceof String ? ((String)v).trim() : "";
++    }
++    private static String number(JSONObject item,String key) {
++        Object v=item==null?null:item.opt(key);
++        return v instanceof Number && ((Number)v).doubleValue()>=0 ? v.toString() : "";
++    }
++
++    public static FreeWindow window(JSONObject trip) {
++        JSONObject activities=trip==null?null:trip.optJSONObject("activities");
++        if (activities==null) return null;
++        JSONObject w=activities.optJSONObject("window");
++        if (w==null) return null;
++        String span=val(w,"time");
++        if (span.isEmpty()) return null;
++        // A disruption can invalidate previously provable windows. Do not suggest visits.
++        JSONObject disruption=trip.optJSONObject("disruption");
++        JSONArray lost=disruption==null?null:disruption.optJSONArray("windows_no_longer_provable");
++        boolean held=lost!=null && lost.length()>0;
++        String[] bounds=span.split("[–—-]",2);
++        String start=bounds.length>0?bounds[0].trim():"";
++        String end=bounds.length>1?bounds[1].trim():"";
++        JSONArray raw=activities.optJSONArray("suggestions");
++        List<Suggestion> suggestions=new ArrayList<>();
++        if (!held && raw!=null) for (int i=0;i<raw.length() && suggestions.size()<30;i++) {
++            JSONObject s=raw.optJSONObject(i);
++            if (s==null||val(s,"name").isEmpty())continue;
++            suggestions.add(new Suggestion(val(s,"name"),val(s,"kind"),val(s,"visit_from"),
++                    val(s,"visit_to"),number(s,"walk_there"),number(s,"walk_on")));
++        }
++        return new FreeWindow(val(activities,"day"),val(activities,"headline"),start,end,
++                val(w,"from"),val(w,"to"),held,suggestions);
++    }
++
++    /** Only explicit addresses/places supplied as booking facts may open external maps. */
++    public static List<String> addressQueries(JSONObject trip) {
++        JSONArray items=trip==null?null:trip.optJSONArray("items");
++        List<String> addresses=new ArrayList<>();
++        if (items==null)return addresses;
++        for (int i=0;i<items.length() && addresses.size()<12;i++) {
++            JSONObject item=items.optJSONObject(i);
++            if (item==null)continue;
++            JSONObject d=item.optJSONObject("detail");
++            if (d==null)continue;
++            String value="";
++            if ("accommodation".equals(val(item,"kind")) || "restaurant".equals(val(item,"kind")))
++                value=val(d,"address");
++            if (value.isEmpty() || value.length()>250 || addresses.contains(value))continue;
++            addresses.add(value);
++        }
++        return addresses;
++    }
++}
+diff --git a/atlas-android-native/app/src/test/java/com/korsakovgroup/atlas/ui/TripExploreTest.java b/atlas-android-native/app/src/test/java/com/korsakovgroup/atlas/ui/TripExploreTest.java
+new file mode 100644
+--- /dev/null
++++ b/atlas-android-native/app/src/test/java/com/korsakovgroup/atlas/ui/TripExploreTest.java
+@@ -0,0 +1,36 @@
++package com.korsakovgroup.atlas.ui;
++
++import org.json.JSONArray;
++import org.json.JSONObject;
++import org.junit.Test;
++import java.util.List;
++import static org.junit.Assert.*;
++
++public class TripExploreTest {
++    @Test public void emptyTripNeverInventsRouteOrFreeTime() { assertTrue(TripExplore.route(new JSONObject()).isEmpty());assertNull(TripExplore.window(new JSONObject())); }
++    @Test public void duplicateRouteStopIsCollapsed() throws Exception {
++        JSONObject trip=new JSONObject().put("route",new JSONArray().put("Tashkent").put("Tashkent").put("Samarkand"));
++        assertEquals(2,TripExplore.route(trip).size());
++    }
++    @Test public void suggestionsOnlyComeFromServer() throws Exception {
++        JSONObject trip=new JSONObject().put("activities",new JSONObject().put("window",new JSONObject().put("time","10:00–12:00"))
++                .put("suggestions",new JSONArray().put(new JSONObject().put("name","Museum").put("visit_from","10:20").put("visit_to","11:40"))));
++        TripExplore.FreeWindow window=TripExplore.window(trip);
++        assertEquals("10:00",window.start); assertEquals("12:00",window.end);
++        assertEquals(1,window.suggestions.size());assertEquals("Museum",window.suggestions.get(0).name);
++    }
++    @Test public void disruptionHoldsSuggestions() throws Exception {
++        JSONObject trip=new JSONObject().put("activities",new JSONObject().put("window",new JSONObject().put("time","10:00–12:00"))
++                .put("suggestions",new JSONArray().put(new JSONObject().put("name","Museum"))));
++        trip.put("disruption",new JSONObject().put("windows_no_longer_provable",new JSONArray().put(new JSONObject().put("reason","changed"))));
++        TripExplore.FreeWindow window=TripExplore.window(trip);
++        assertTrue(window.held); assertTrue(window.suggestions.isEmpty());
++    }
++    @Test public void addressesOnlyFromExactProviderFacts() throws Exception {
++        JSONObject trip=new JSONObject().put("items",new JSONArray().put(new JSONObject().put("kind","accommodation")
++                .put("detail",new JSONObject().put("address","1 Main Street, Tashkent")))
++                .put(new JSONObject().put("kind","plan").put("detail",new JSONObject().put("address","invented address"))));
++        List<String> addresses=TripExplore.addressQueries(trip);
++        assertEquals(1,addresses.size()); assertEquals("1 Main Street, Tashkent",addresses.get(0));
++    }
++}
+diff --git a/atlas-android-native/scripts/check_project.py b/atlas-android-native/scripts/check_project.py
+--- a/atlas-android-native/scripts/check_project.py
++++ b/atlas-android-native/scripts/check_project.py
+@@ -14,8 +14,8 @@
+ ANDROID = '{http://schemas.android.com/apk/res/android}'
+ PACKAGE = 'com.korsakovgroup.atlas'
+ MAIN_ACTIVITY = PACKAGE + '.MainActivity'
+-VERSION_CODE = 6
+-VERSION_NAME = '0.3.2'
++VERSION_CODE = 7
++VERSION_NAME = '0.4.0'
+ MIN_SDK = 24
+ TARGET_SDK = 36
+ BACKUP_DOMAINS = {'root', 'file', 'database', 'sharedpref', 'external',
+diff --git a/atlas-android-native/scripts/test_native_checks.py b/atlas-android-native/scripts/test_native_checks.py
+--- a/atlas-android-native/scripts/test_native_checks.py
++++ b/atlas-android-native/scripts/test_native_checks.py
+@@ -116,8 +116,8 @@
+ 
+     def test_compiled_version_and_single_top_enum_are_verified(self):
+         self.root.set('package', PACKAGE)
+-        self.root.set(ANDROID + 'versionCode', '6')
+-        self.root.set(ANDROID + 'versionName', '0.3.2')
++        self.root.set(ANDROID + 'versionCode', '7')
++        self.root.set(ANDROID + 'versionName', '0.4.0')
+         ET.SubElement(self.root, 'uses-sdk', {ANDROID + 'minSdkVersion': '24', ANDROID + 'targetSdkVersion': '36'})
+         self.activity.set(ANDROID + 'launchMode', '1')
+         check_native_manifest(self.root, compiled=True)
