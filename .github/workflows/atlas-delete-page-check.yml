@@ -1,0 +1,39 @@
+name: Atlas deletion page safety checks
+
+on:
+  push:
+    branches:
+      - atlas/delete-data-public-page-2026-12-04
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static_page:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate deploy script syntax and page content
+        run: |
+          python3 -m py_compile scripts/ops/publish-delete-data.py
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          s=Path('docs/google-play/delete-data.html').read_text(encoding='utf-8')
+          class Check(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.h1=0
+                  self.links=0
+              def handle_starttag(self, tag, attrs):
+                  self.h1 += int(tag=='h1')
+                  self.links += int(tag=='a' and dict(attrs).get('href','').startswith('mailto:yuri@korsakovgroup.com'))
+          p=Check()
+          p.feed(s)
+          assert 'Korsakov Atlas' in s and p.h1==2 and p.links>=2
+          assert 'Deleting a trip' in s or 'Delete a trip' in s
+          assert 'Удаление поездки' in s
+          assert '365-day' in s and 'not' in s.lower()
+          print('PUBLIC_DELETE_PAGE_STATIC_CHECK=PASS')
+          PY
