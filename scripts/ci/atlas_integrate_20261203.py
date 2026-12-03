@@ -148,6 +148,17 @@ def main():
         'A green isolated integration CI run, real device smoke test, current production '
         'commit inspection, schema/retention check and rollback plan are required '
         'before deployment.\n',encoding='utf-8')
+    # GitHub Actions' GITHUB_TOKEN cannot push workflow-file changes; those two
+    # verified YAML files are submitted separately by the connected GitHub App.
+    # Keep them out of this runner's commit rather than weakening permissions.
+    for name in ('.github/workflows/atlas-android.yml',
+                 '.github/workflows/atlas-web.yml'):
+        workflow_file=ROOT/name
+        if not workflow_file.is_file():
+            raise RuntimeError('STOP: expected canonical workflow missing '+name)
+        workflow_file.unlink()
+    print('PASS: canonical workflows staged for separate GitHub App upload')
+
     run('git','rm','-r','-f','--','atlas-integration-payload')
     # Keep the verified one-shot import workflow as an audit record; its push trigger
     # is limited to changes of that workflow file, not ordinary source commits.
