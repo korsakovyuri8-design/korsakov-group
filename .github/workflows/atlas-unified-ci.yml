@@ -86,6 +86,13 @@ jobs:
         run: bash atlas-android-native/scripts/build.sh
       - name: Verify Android manifest and debug signature
         run: python3 atlas-android-native/scripts/verify_artifacts.py --build-tools "$ANDROID_HOME/build-tools/35.0.0"
+      - name: Stamp exact source and compatible component tree commits
+        run: python3 scripts/ci/make_atlas_build_manifest.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atlas-source-provenance-${{ github.run_number }}
+          path: artifacts/ATLAS_BUILD_MANIFEST.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: atlas-native-integration-debug-${{ github.run_number }}
