@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "publicationApproved": false,
+  "effectiveDate": "",
+  "inactivityTtlSeconds": 31536000,
+  "hosting": {
+    "provider": "",
+    "country": ""
+  },
+  "dataRetention": {
+    "en": "Atlas grants access to a trip for up to 365 days after the last successful server activity; a successful access renews this period. The access key then stops working. This is an access-expiration period, not a guarantee that every database row is immediately deleted. A confirmed Delete trip request removes ordinary anonymous trip records, source-derived facts and access state, subject to records that must be retained for real provider transactions, reconciliation or legal obligations. The imported PDF or full submitted text is not retained as a separate document by the Atlas web import, but extracted structured facts, source hashes and evidence text may remain until deletion. Revenue page-view and partner-click event records are not covered by the trip inactivity timer and do not currently have an automatic removal schedule; contact the operator for a data-erasure request. Technical IP-based rate-limit entries are held in server memory and may persist until the process restarts. Copies previously saved on other devices cannot be remotely erased.",
+    "ru": "Atlas предоставляет доступ к поездке в течение 365 дней после последнего успешного обращения к серверу; очередное обращение продлевает этот срок. По истечении срока ключ перестаёт давать доступ. Это срок действия доступа, а не гарантия немедленного физического удаления каждой записи базы данных. Подтверждённый запрос «Удалить поездку» удаляет обычные анонимные записи, извлечённые сведения из документов и сведения доступа, за исключением записей, которые необходимо сохранить для реальных операций с поставщиками, сверки или исполнения юридических обязанностей. Импорт PDF или текста через веб-интерфейс не сохраняет оригинальный PDF или полный текст отдельным документом, но структурированные данные, хэши источников и строки доказательств могут сохраняться до удаления. События просмотра страниц трансферов и переходов по партнёрским ссылкам не подпадают под срок неактивности поездки; автоматический срок их очистки пока не установлен — для запроса удаления обратитесь к оператору. Сетевые IP-адреса для ограничения запросов обрабатываются в памяти и могут оставаться до перезапуска процесса. Локальные копии на других устройствах удалённо стереть невозможно."
+  },
+  "backupRetention": {
+    "en": "",
+    "ru": ""
+  },
+  "externalServicesReviewed": false,
+  "externalServices": [
+    {
+      "id": "osrm",
+      "name": "OSRM",
+      "description": {
+        "en": "Only when you explicitly request a road-route estimate, Atlas sends origin and destination coordinates to router.project-osrm.org. It does not send your ticket text, booking reference, travel dates or Atlas trip key with that request.",
+        "ru": "Только при явном запросе автомобильного маршрута Atlas передаёт координаты начала и конца сервису router.project-osrm.org. Текст билета, номер бронирования, даты поездки и ключ Atlas с этим запросом не передаются."
+      }
+    },
+    {
+      "id": "kiwitaxi",
+      "name": "Kiwitaxi (partner links)",
+      "description": {
+        "en": "Atlas web pages may provide Kiwitaxi transfer affiliate links. A partner website opens only when you choose the link; the link may contain a campaign or affiliate identifier, but Atlas does not add a trip access key, ticket text or booking date. Information entered on the partner website is governed by its policy.",
+        "ru": "На сайте Atlas могут быть партнёрские ссылки Kiwitaxi для трансферов. Сайт партнёра открывается только после вашего выбора; ссылка может содержать метку партнёрской программы или кампании, но Atlas не добавляет ключ доступа, текст билетов или даты бронирований. Данные, введённые на сайте партнёра, обрабатываются согласно его политике."
+      }
+    },
+    {
+      "id": "google-fonts-legacy",
+      "name": "Google Fonts (previous web release only)",
+      "description": {
+        "en": "The currently deployed legacy web build has requested fonts from Google Fonts, which receives technical network requests such as IP address. The prepared new frontend uses self-hosted fonts; removal of legacy requests must be verified after deployment.",
+        "ru": "Текущая старая веб-сборка запрашивает шрифты через Google Fonts, которому становятся доступны технические параметры сетевого запроса, включая IP-адрес. Новая подготовленная сборка использует локальные шрифты; отсутствие старых запросов будет проверено после выкладки."
+      }
+    }
+  ]
+}
