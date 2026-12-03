@@ -1,0 +1,40 @@
+name: Atlas production PUBLIC preflight (read only)
+
+on:
+  push:
+    branches:
+      - atlas/production-readonly-preflight-2026-12-03
+    paths:
+      - .github/workflows/atlas-production-public-preflight.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  public_probe:
+    name: Public HTTPS health, privacy, app-links (no production credentials)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check production endpoints without reading any user data
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://atlas.korsakovgroup.com"
+          declare -a paths=("/health" "/privacy" "/privacy?lang=ru" "/.well-known/assetlinks.json" "/")
+          echo "This job makes only public HTTPS GETs; it has no SSH key and makes no changes."
+          health=000
+          for path in "${paths[@]}"; do
+            status=$(curl --proto '=https' --tlsv1.2 --connect-timeout 8 --max-time 20 \
+              --silent --show-error --output /dev/null --write-out '%{http_code}' \
+              "${base}${path}") || status="000"
+            printf "PUBLIC_CHECK %s HTTP=%s\n" "$path" "$status"
+            if [[ "$path" == /health ]]; then health="$status"; fi
+          done
+          echo "PREDEPLOY_NOTE: Public status alone does not attest production source, migration or retention."
+          if [[ "$health" != 200 ]]; then
+            echo "BLOCK: production backend health is not HTTP 200"
+            exit 1
+          fi
+          echo "PUBLIC_READONLY_PREFLIGHT=OK"
