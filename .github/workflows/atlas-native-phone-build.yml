@@ -151,9 +151,9 @@ jobs:
           text = path.read_text(encoding='utf-8')
           old = '    @Override public void onBackPressed() { handleBack(); }'
           new = (
-              '    // API 33+ invokes the OnBackInvokedCallback registered in onCreate.\\n'
-              '    // Pre-33 Android uses onBackPressed; this is only the compatibility fallback.\\n'
-              '    @android.annotation.SuppressLint("GestureBackNavigation")\\n'
+              '    // API 33+ invokes the OnBackInvokedCallback registered in onCreate.\n'
+              '    // Pre-33 Android uses onBackPressed; this is only the compatibility fallback.\n'
+              '    @android.annotation.SuppressLint("GestureBackNavigation")\n'
               '    @Override public void onBackPressed() { handleBack(); }'
           )
           if text.count(old) != 1 or 'registerOnBackInvokedCallback' not in text:
