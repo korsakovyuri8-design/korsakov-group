@@ -7,7 +7,7 @@ from fastapi.routing import APIRoute
 from app.atlas_web.app import create_app
 from app.atlas_web.sessions import SessionStore
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 API = ROOT / "atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/data/AtlasApi.java"
 APP = ROOT / "atlas-android-native/app/src/main/java/com/korsakovgroup/atlas/MainActivity.java"
 
