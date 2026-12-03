@@ -2,7 +2,7 @@
 """Publish Korsakov Atlas /delete-data on its existing HTTPS nginx vhost.
 No app/DB/Play changes. Fail closed on unexpected layouts; roll back on failure.
 """
-import argparse, hashlib, os, re, shutil, subprocess, sys, tempfile
+import argparse, hashlib, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -81,12 +81,40 @@ def atomic(path,content,mode=0o644,owner=None):
     finally:
         if os.path.exists(name):os.unlink(name)
 
-def https_code(local):
-    args=["curl","--noproxy","*","--proto","=https","--connect-timeout","6",
-          "--max-time","20","--silent","--output","/dev/null","--write-out","%{http_code}"]
-    if local:args+=["--resolve",DOMAIN+":443:127.0.0.1"]
-    result=run(args+["https://"+DOMAIN+"/delete-data"])
-    return result.stdout.strip() if result.returncode==0 else "000"
+def https_probe(local, expected_sha):
+    """Probe HTTPS without disabling TLS verification or disclosing response content."""
+    fd, output=tempfile.mkstemp(prefix=".atlas-delete-check-")
+    os.close(fd)
+    try:
+        args=["curl","--noproxy","*","--proto","=https","--connect-timeout","6",
+              "--max-time","20","--silent","--output",output,
+              "--write-out","%{http_code}"]
+        if local:
+            args+=["--resolve", DOMAIN+":443:127.0.0.1"]
+        result=run(args+["https://"+DOMAIN+"/delete-data"])
+        code=result.stdout.strip()
+        if not re.fullmatch(r"[0-9]{3}",code):
+            code="000"
+        same=(result.returncode==0 and code=="200" and
+              hashlib.sha256(Path(output).read_bytes()).hexdigest()==expected_sha)
+        return code,result.returncode,same
+    finally:
+        Path(output).unlink(missing_ok=True)
+
+def wait_for_https(local, expected_sha, attempts=12):
+    scope="LOCAL" if local else "PUBLIC"
+    for attempt in range(1,attempts+1):
+        code,rc,same=https_probe(local,expected_sha)
+        if rc==0 and code=="200" and same:
+            print(scope+"_TLS_DELETE_DATA=200",flush=True)
+            print(scope+"_CONTENT_MATCH=YES",flush=True)
+            return True
+        print("{}_TLS_ATTEMPT={} HTTP={} CURL_EXIT={} CONTENT_MATCH={}".format(
+              scope,attempt,code,rc,"YES" if same else "NO"),flush=True)
+        if attempt<attempts:
+            time.sleep(1)
+    return False
+
 
 def main():
     p=argparse.ArgumentParser()
@@ -125,7 +153,8 @@ def main():
             atomic(cfg,new.encode(),cfgstat.st_mode&0o777,(cfgstat.st_uid,cfgstat.st_gid))
         check(run(["nginx","-t"]).returncode==0,"New nginx config test failed")
         check(run(["systemctl","reload","nginx"]).returncode==0,"nginx reload failed")
-        check(https_code(True)=="200","Local TLS check failed; rolling back")
+        check(wait_for_https(True,hashlib.sha256(html).hexdigest()),
+              "Local TLS check failed; rolling back")
     except Exception:
         if new!=body:
             atomic(cfg,body.encode(),cfgstat.st_mode&0o777,(cfgstat.st_uid,cfgstat.st_gid))
@@ -136,14 +165,13 @@ def main():
         run(["systemctl","reload","nginx"])
         print("NGINX_ROLLBACK=YES",file=sys.stderr)
         raise
-    pub=https_code(False)
-    print("LOCAL_TLS_DELETE_DATA=200")
-    print("PUBLIC_TLS_DELETE_DATA="+pub)
+    public_ok=wait_for_https(False,hashlib.sha256(html).hexdigest(),attempts=4)
+    pub="200" if public_ok else "UNVERIFIED"
     print("ATLAS_BACKEND_UNCHANGED=YES")
     print("ATLAS_FRONTEND_UNCHANGED=YES")
     print("DATABASE_UNCHANGED=YES")
-    print("PUBLISHED="+("YES" if pub=="200" else "PUBLIC_CHECK_REQUIRED"))
-    return 0 if pub=="200" else 2
+    print("PUBLISHED="+("YES" if public_ok else "PUBLIC_CHECK_REQUIRED"))
+    return 0 if public_ok else 2
 
 if __name__=="__main__":
     try:sys.exit(main())
