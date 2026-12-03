@@ -1,0 +1,33 @@
+name: Atlas Russian stated-plan regression
+
+on:
+  push:
+    branches:
+      - atlas/ru-stated-trip-plans
+    paths:
+      - hotelbot/app/journey/parsers/plan.py
+      - hotelbot/tests/test_ru_stated_plans.py
+      - .github/workflows/atlas-ru-plans-ci.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: hotelbot/requirements-dev.txt
+      - name: Install Atlas backend test dependencies
+        working-directory: hotelbot
+        run: python -m pip install -r requirements-dev.txt
+      - name: Verify Russian plans and existing English planning
+        working-directory: hotelbot
+        run: |
+          python -m pytest -q tests/test_ru_stated_plans.py tests/test_atlas_web.py::test_a_natural_language_trip_plan_is_kept_as_stated_not_booking tests/test_atlas_web.py::test_an_unknown_format_changes_nothing
