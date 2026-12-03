@@ -148,8 +148,9 @@ def main():
         'A green isolated integration CI run, real device smoke test, current production '
         'commit inspection, schema/retention check and rollback plan are required '
         'before deployment.\n',encoding='utf-8')
-    run('git','rm','-f','--','atlas-integration-payload')
-    run('git','rm','-f','--','.github/workflows/atlas-integration-import.yml')
+    run('git','rm','-r','-f','--','atlas-integration-payload')
+    # Keep the verified one-shot import workflow as an audit record; its push trigger
+    # is limited to changes of that workflow file, not ordinary source commits.
     run('git','add','-A')
     print('Staged changes:',len(output('git','status','--short').splitlines()))
     run('git','config','user.name','github-actions[bot]')
