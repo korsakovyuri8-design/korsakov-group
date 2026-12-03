@@ -153,7 +153,7 @@ jobs:
           python3 atlas-native-ci/apply_welcome_0_3_2.py
           python3 atlas-android-native/scripts/check_project.py
           python3 atlas-android-native/scripts/test_native_checks.py
-      - name: Port native Explore and planning flows (0.4.0)
+      - name: Port native Explore and planning flows (0.4.0, validated)
         run: |
           set -euo pipefail
           git apply --check atlas-native-ci/native_040.patch
