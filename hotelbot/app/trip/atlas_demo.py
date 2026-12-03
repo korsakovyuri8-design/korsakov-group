@@ -151,7 +151,7 @@ def booking_rows(items: dict[str, TripItem]) -> list[dict[str, Any]]:
         else:
             title = f"Dinner at {display_name(item)}"
             when = f"{t['starts']['local'][:10]} {hm(t['starts']['local'])}"
-        rows.append({"kind": item.kind, "title": title, "when": when, "status": item.status,
+        rows.append({"key": item.identity, "kind": item.kind, "title": title, "when": when, "status": item.status,
                      "provider": item.provider, "reference": item.booking_reference})
     return rows
 

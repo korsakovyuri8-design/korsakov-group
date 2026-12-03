@@ -1,3 +1,4 @@
+import { t } from "@/lib/atlas/i18n";
 import { Link } from "@tanstack/react-router";
 import { BedDouble, Car, ChevronRight, Hourglass, Plane, Utensils, MapPin } from "lucide-react";
 import type { ItemKind, TripItem } from "@/lib/atlas/domain";
@@ -49,10 +50,10 @@ function Row({ item, last }: { item: TripItem; last: boolean }) {
   return (
     <li className="relative grid grid-cols-[3.25rem_1rem_minmax(0,1fr)] gap-x-2 animate-rise">
       <div className="pt-3 text-right">
-        {item.previousStart && <span className="time block text-xs text-muted-foreground line-through decoration-changed" aria-label={`Originally ${item.previousStart}`}>{item.previousStart}</span>}
+        {item.previousStart && <span className="time block text-xs text-muted-foreground line-through decoration-changed" aria-label={t("Originally {time}", { time: item.previousStart })}>{item.previousStart}</span>}
         {item.start
           ? <span className={cn("time block text-sm font-medium", item.previousStart && "text-changed", (cancelled || paused) && "text-muted-foreground", cancelled && "line-through")}>{item.start}</span>
-          : <span className="time block text-sm text-muted-foreground" aria-label="Time unknown">—</span>}
+          : <span className="time block text-sm text-muted-foreground" aria-label={t("Time unknown")}>—</span>}
         {item.end && isFree && <span className="time block text-xs text-muted-foreground">{item.end}</span>}
       </div>
       <div className="relative flex justify-center">
@@ -71,7 +72,7 @@ function Row({ item, last }: { item: TripItem; last: boolean }) {
 }
 
 export function Timeline({ items, groupByCity = true, endNote }: { items: TripItem[]; groupByCity?: boolean; endNote?: string | undefined }) {
-  if (items.length === 0) return <p className="px-3 py-6 text-sm text-muted-foreground">Nothing planned here yet.</p>;
+  if (items.length === 0) return <p className="px-3 py-6 text-sm text-muted-foreground">{t("Nothing planned here yet.")}</p>;
   const groups: { key: string; city: string; day: string; items: TripItem[] }[] = [];
   for (const it of items) {
     const last = groups[groups.length - 1];

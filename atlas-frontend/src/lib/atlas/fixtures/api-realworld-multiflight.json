@@ -1,0 +1,1709 @@
+{
+  "provenance": {
+    "source": "hotelbot/tests/test_realworld_parsers.py:ROUND_TRIP_EN",
+    "fixed_now": "2026-11-21T10:00:00+00:00",
+    "source_kind": "synthetic confirmation and synthetic text PDF",
+    "endpoints": [
+      "POST /demo/import",
+      "POST /demo/import/pdf"
+    ],
+    "response_changes": "Only the top-level session bearer is removed; all travel facts are unchanged.",
+    "repeat": "The same text is reimported into the session created by each first import."
+  },
+  "source_text": "Your trip is confirmed\nReservation code: ZQ4T9P\nTravellers:\n  1. Mr Marko Example\n  2. Ms Ana Example\n\nOutbound - Tashkent to London\nFlight TK 371\nFrom: Tashkent (TAS)\nTo: Istanbul (IST)\nDeparts: 12 Dec 2026 03:05\nArrives: 12 Dec 2026 06:25\nLayover in Istanbul: 2:10\n\nFlight TK 1979\nFrom: Istanbul (IST)\nTo: London Heathrow (LHR)\nDeparts: 12 Dec 2026 08:35\nArrives: 12 Dec 2026 09:50\n\nReturn - London to Tashkent\nFlight TK 1986\nFrom: London Heathrow (LHR)\nTo: Istanbul (IST)\nDeparts: 20 Dec 2026 16:40\nArrives: 20 Dec 2026 23:35\n",
+  "source_pdf_base64": "JVBERi0xLjMKJeLjz9MKMSAwIG9iago8PAovUHJvZHVjZXIgKHB5cGRmKQo+PgplbmRvYmoKMiAwIG9iago8PAovVHlwZSAvUGFnZXMKL0NvdW50IDEKL0tpZHMgWyA0IDAgUiBdCj4+CmVuZG9iagozIDAgb2JqCjw8Ci9UeXBlIC9DYXRhbG9nCi9QYWdlcyAyIDAgUgo+PgplbmRvYmoKNCAwIG9iago8PAovVHlwZSAvUGFnZQovUmVzb3VyY2VzIDw8Ci9Gb250IDw8Ci9GMSA1IDAgUgo+Pgo+PgovTWVkaWFCb3ggWyAwLjAgMC4wIDYxMiA3OTIgXQovUGFyZW50IDIgMCBSCi9Db250ZW50cyA2IDAgUgo+PgplbmRvYmoKNSAwIG9iago8PAovVHlwZSAvRm9udAovU3VidHlwZSAvVHlwZTEKL0Jhc2VGb250IC9IZWx2ZXRpY2EKPj4KZW5kb2JqCjYgMCBvYmoKPDwKL0xlbmd0aCA3ODAKPj4Kc3RyZWFtCkJUIC9GMSAxMCBUZiAxMiBUTCAyMCA3NTAgVGQgKFlvdXIgdHJpcCBpcyBjb25maXJtZWQpIFRqIFQqIChSZXNlcnZhdGlvbiBjb2RlOiBaUTRUOVApIFRqIFQqIChUcmF2ZWxsZXJzOikgVGogVCogKCAgMS4gTXIgTWFya28gRXhhbXBsZSkgVGogVCogKCAgMi4gTXMgQW5hIEV4YW1wbGUpIFRqIFQqICgpIFRqIFQqIChPdXRib3VuZCAtIFRhc2hrZW50IHRvIExvbmRvbikgVGogVCogKEZsaWdodCBUSyAzNzEpIFRqIFQqIChGcm9tOiBUYXNoa2VudCBcKFRBU1wpKSBUaiBUKiAoVG86IElzdGFuYnVsIFwoSVNUXCkpIFRqIFQqIChEZXBhcnRzOiAxMiBEZWMgMjAyNiAwMzowNSkgVGogVCogKEFycml2ZXM6IDEyIERlYyAyMDI2IDA2OjI1KSBUaiBUKiAoTGF5b3ZlciBpbiBJc3RhbmJ1bDogMjoxMCkgVGogVCogKCkgVGogVCogKEZsaWdodCBUSyAxOTc5KSBUaiBUKiAoRnJvbTogSXN0YW5idWwgXChJU1RcKSkgVGogVCogKFRvOiBMb25kb24gSGVhdGhyb3cgXChMSFJcKSkgVGogVCogKERlcGFydHM6IDEyIERlYyAyMDI2IDA4OjM1KSBUaiBUKiAoQXJyaXZlczogMTIgRGVjIDIwMjYgMDk6NTApIFRqIFQqICgpIFRqIFQqIChSZXR1cm4gLSBMb25kb24gdG8gVGFzaGtlbnQpIFRqIFQqIChGbGlnaHQgVEsgMTk4NikgVGogVCogKEZyb206IExvbmRvbiBIZWF0aHJvdyBcKExIUlwpKSBUaiBUKiAoVG86IElzdGFuYnVsIFwoSVNUXCkpIFRqIFQqIChEZXBhcnRzOiAyMCBEZWMgMjAyNiAxNjo0MCkgVGogVCogKEFycml2ZXM6IDIwIERlYyAyMDI2IDIzOjM1KSBUaiBUKiBFVAplbmRzdHJlYW0KZW5kb2JqCnhyZWYKMCA3CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAxNSAwMDAwMCBuIAowMDAwMDAwMDU0IDAwMDAwIG4gCjAwMDAwMDAxMTMgMDAwMDAgbiAKMDAwMDAwMDE2MiAwMDAwMCBuIAowMDAwMDAwMjk0IDAwMDAwIG4gCjAwMDAwMDAzNjQgMDAwMDAgbiAKdHJhaWxlcgo8PAovU2l6ZSA3Ci9Sb290IDMgMCBSCi9JbmZvIDEgMCBSCj4+CnN0YXJ0eHJlZgoxMTk1CiUlRU9GCg==",
+  "cases": {
+    "en": {
+      "text": {
+        "first": {
+          "understood": [
+            {
+              "outcome": "new",
+              "kind": "flight",
+              "provider": "",
+              "title": "Flight TK371",
+              "route": "Tashkent → Istanbul",
+              "when": "12 Dec",
+              "status": "Unknown",
+              "changes": []
+            },
+            {
+              "outcome": "new",
+              "kind": "flight",
+              "provider": "",
+              "title": "Flight TK1979",
+              "route": "Istanbul → London",
+              "when": "12 Dec",
+              "status": "Unknown",
+              "changes": []
+            },
+            {
+              "outcome": "new",
+              "kind": "flight",
+              "provider": "",
+              "title": "Flight TK1986",
+              "route": "London → Istanbul",
+              "when": "20 Dec",
+              "status": "Unknown",
+              "changes": []
+            }
+          ],
+          "trip": {
+            "route": [],
+            "dates": null,
+            "bookings": [
+              {
+                "key": "flight||ZQ4T9P|TK1979|IST-LHR|2026-12-12",
+                "kind": "flight",
+                "title": "Flight TK1979 Istanbul → London",
+                "when": "2026-12-12 08:35 → 09:50",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              },
+              {
+                "key": "flight||ZQ4T9P|TK1986|LHR-IST|2026-12-20",
+                "kind": "flight",
+                "title": "Flight TK1986 London → Istanbul",
+                "when": "2026-12-20 16:40 → 23:35",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              },
+              {
+                "key": "flight||ZQ4T9P|TK371|TAS-IST|2026-12-12",
+                "kind": "flight",
+                "title": "Flight TK371 Tashkent → Istanbul",
+                "when": "2026-12-12 03:05 → 06:25",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              }
+            ],
+            "attention": [],
+            "days": [],
+            "activities": null,
+            "next": [],
+            "off_timeline": [],
+            "policy_version": "2026-10-16.2",
+            "context": {
+              "now": {
+                "utc": "2026-11-21T10:00:00+00:00",
+                "local": "2026-11-21T10:00",
+                "timezone": "UTC",
+                "clock": "live"
+              },
+              "planned_location": {
+                "basis": "planned",
+                "status": "unknown",
+                "reason": "trip_not_started"
+              }
+            },
+            "next_item": null,
+            "items": [
+              {
+                "key": "flight||ZQ4T9P|TK1979|IST-LHR|2026-12-12",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK1979",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-12",
+                  "origin": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "destination": {
+                    "code": "LHR",
+                    "city": "London",
+                    "timezone": "Europe/London"
+                  },
+                  "departs": {
+                    "local": "2026-12-12T08:35",
+                    "utc": "2026-12-12T05:35:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "arrives": {
+                    "local": "2026-12-12T09:50",
+                    "utc": "2026-12-12T09:50:00+00:00",
+                    "timezone": "Europe/London"
+                  },
+                  "duration_minutes": 255
+                }
+              },
+              {
+                "key": "flight||ZQ4T9P|TK1986|LHR-IST|2026-12-20",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK1986",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-20",
+                  "origin": {
+                    "code": "LHR",
+                    "city": "London",
+                    "timezone": "Europe/London"
+                  },
+                  "destination": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "departs": {
+                    "local": "2026-12-20T16:40",
+                    "utc": "2026-12-20T16:40:00+00:00",
+                    "timezone": "Europe/London"
+                  },
+                  "arrives": {
+                    "local": "2026-12-20T23:35",
+                    "utc": "2026-12-20T20:35:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "duration_minutes": 235
+                }
+              },
+              {
+                "key": "flight||ZQ4T9P|TK371|TAS-IST|2026-12-12",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK371",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-12",
+                  "origin": {
+                    "code": "TAS",
+                    "city": "Tashkent",
+                    "timezone": "Asia/Tashkent"
+                  },
+                  "destination": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "departs": {
+                    "local": "2026-12-12T03:05",
+                    "utc": "2026-12-11T22:05:00+00:00",
+                    "timezone": "Asia/Tashkent"
+                  },
+                  "arrives": {
+                    "local": "2026-12-12T06:25",
+                    "utc": "2026-12-12T03:25:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "duration_minutes": 320
+                }
+              }
+            ],
+            "disruption": null
+          }
+        },
+        "repeated_as_text": {
+          "understood": [
+            {
+              "outcome": "already_known",
+              "kind": "flight",
+              "provider": "",
+              "title": "Flight TK371",
+              "route": "Tashkent → Istanbul",
+              "when": "12 Dec",
+              "status": "Unknown",
+              "changes": []
+            },
+            {
+              "outcome": "already_known",
+              "kind": "flight",
+              "provider": "",
+              "title": "Flight TK1979",
+              "route": "Istanbul → London",
+              "when": "12 Dec",
+              "status": "Unknown",
+              "changes": []
+            },
+            {
+              "outcome": "already_known",
+              "kind": "flight",
+              "provider": "",
+              "title": "Flight TK1986",
+              "route": "London → Istanbul",
+              "when": "20 Dec",
+              "status": "Unknown",
+              "changes": []
+            }
+          ],
+          "trip": {
+            "route": [],
+            "dates": null,
+            "bookings": [
+              {
+                "key": "flight||ZQ4T9P|TK1979|IST-LHR|2026-12-12",
+                "kind": "flight",
+                "title": "Flight TK1979 Istanbul → London",
+                "when": "2026-12-12 08:35 → 09:50",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              },
+              {
+                "key": "flight||ZQ4T9P|TK1986|LHR-IST|2026-12-20",
+                "kind": "flight",
+                "title": "Flight TK1986 London → Istanbul",
+                "when": "2026-12-20 16:40 → 23:35",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              },
+              {
+                "key": "flight||ZQ4T9P|TK371|TAS-IST|2026-12-12",
+                "kind": "flight",
+                "title": "Flight TK371 Tashkent → Istanbul",
+                "when": "2026-12-12 03:05 → 06:25",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              }
+            ],
+            "attention": [],
+            "days": [],
+            "activities": null,
+            "next": [],
+            "off_timeline": [],
+            "policy_version": "2026-10-16.2",
+            "context": {
+              "now": {
+                "utc": "2026-11-21T10:00:00+00:00",
+                "local": "2026-11-21T10:00",
+                "timezone": "UTC",
+                "clock": "live"
+              },
+              "planned_location": {
+                "basis": "planned",
+                "status": "unknown",
+                "reason": "trip_not_started"
+              }
+            },
+            "next_item": null,
+            "items": [
+              {
+                "key": "flight||ZQ4T9P|TK1979|IST-LHR|2026-12-12",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK1979",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-12",
+                  "origin": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "destination": {
+                    "code": "LHR",
+                    "city": "London",
+                    "timezone": "Europe/London"
+                  },
+                  "departs": {
+                    "local": "2026-12-12T08:35",
+                    "utc": "2026-12-12T05:35:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "arrives": {
+                    "local": "2026-12-12T09:50",
+                    "utc": "2026-12-12T09:50:00+00:00",
+                    "timezone": "Europe/London"
+                  },
+                  "duration_minutes": 255
+                }
+              },
+              {
+                "key": "flight||ZQ4T9P|TK1986|LHR-IST|2026-12-20",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK1986",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-20",
+                  "origin": {
+                    "code": "LHR",
+                    "city": "London",
+                    "timezone": "Europe/London"
+                  },
+                  "destination": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "departs": {
+                    "local": "2026-12-20T16:40",
+                    "utc": "2026-12-20T16:40:00+00:00",
+                    "timezone": "Europe/London"
+                  },
+                  "arrives": {
+                    "local": "2026-12-20T23:35",
+                    "utc": "2026-12-20T20:35:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "duration_minutes": 235
+                }
+              },
+              {
+                "key": "flight||ZQ4T9P|TK371|TAS-IST|2026-12-12",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK371",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-12",
+                  "origin": {
+                    "code": "TAS",
+                    "city": "Tashkent",
+                    "timezone": "Asia/Tashkent"
+                  },
+                  "destination": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "departs": {
+                    "local": "2026-12-12T03:05",
+                    "utc": "2026-12-11T22:05:00+00:00",
+                    "timezone": "Asia/Tashkent"
+                  },
+                  "arrives": {
+                    "local": "2026-12-12T06:25",
+                    "utc": "2026-12-12T03:25:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "duration_minutes": 320
+                }
+              }
+            ],
+            "disruption": null
+          }
+        }
+      },
+      "pdf": {
+        "first": {
+          "understood": [
+            {
+              "outcome": "new",
+              "kind": "flight",
+              "provider": "",
+              "title": "Flight TK371",
+              "route": "Tashkent → Istanbul",
+              "when": "12 Dec",
+              "status": "Unknown",
+              "changes": []
+            },
+            {
+              "outcome": "new",
+              "kind": "flight",
+              "provider": "",
+              "title": "Flight TK1979",
+              "route": "Istanbul → London",
+              "when": "12 Dec",
+              "status": "Unknown",
+              "changes": []
+            },
+            {
+              "outcome": "new",
+              "kind": "flight",
+              "provider": "",
+              "title": "Flight TK1986",
+              "route": "London → Istanbul",
+              "when": "20 Dec",
+              "status": "Unknown",
+              "changes": []
+            }
+          ],
+          "trip": {
+            "route": [],
+            "dates": null,
+            "bookings": [
+              {
+                "key": "flight||ZQ4T9P|TK1979|IST-LHR|2026-12-12",
+                "kind": "flight",
+                "title": "Flight TK1979 Istanbul → London",
+                "when": "2026-12-12 08:35 → 09:50",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              },
+              {
+                "key": "flight||ZQ4T9P|TK1986|LHR-IST|2026-12-20",
+                "kind": "flight",
+                "title": "Flight TK1986 London → Istanbul",
+                "when": "2026-12-20 16:40 → 23:35",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              },
+              {
+                "key": "flight||ZQ4T9P|TK371|TAS-IST|2026-12-12",
+                "kind": "flight",
+                "title": "Flight TK371 Tashkent → Istanbul",
+                "when": "2026-12-12 03:05 → 06:25",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              }
+            ],
+            "attention": [],
+            "days": [],
+            "activities": null,
+            "next": [],
+            "off_timeline": [],
+            "policy_version": "2026-10-16.2",
+            "context": {
+              "now": {
+                "utc": "2026-11-21T10:00:00+00:00",
+                "local": "2026-11-21T10:00",
+                "timezone": "UTC",
+                "clock": "live"
+              },
+              "planned_location": {
+                "basis": "planned",
+                "status": "unknown",
+                "reason": "trip_not_started"
+              }
+            },
+            "next_item": null,
+            "items": [
+              {
+                "key": "flight||ZQ4T9P|TK1979|IST-LHR|2026-12-12",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK1979",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-12",
+                  "origin": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "destination": {
+                    "code": "LHR",
+                    "city": "London",
+                    "timezone": "Europe/London"
+                  },
+                  "departs": {
+                    "local": "2026-12-12T08:35",
+                    "utc": "2026-12-12T05:35:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "arrives": {
+                    "local": "2026-12-12T09:50",
+                    "utc": "2026-12-12T09:50:00+00:00",
+                    "timezone": "Europe/London"
+                  },
+                  "duration_minutes": 255
+                }
+              },
+              {
+                "key": "flight||ZQ4T9P|TK1986|LHR-IST|2026-12-20",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK1986",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-20",
+                  "origin": {
+                    "code": "LHR",
+                    "city": "London",
+                    "timezone": "Europe/London"
+                  },
+                  "destination": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "departs": {
+                    "local": "2026-12-20T16:40",
+                    "utc": "2026-12-20T16:40:00+00:00",
+                    "timezone": "Europe/London"
+                  },
+                  "arrives": {
+                    "local": "2026-12-20T23:35",
+                    "utc": "2026-12-20T20:35:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "duration_minutes": 235
+                }
+              },
+              {
+                "key": "flight||ZQ4T9P|TK371|TAS-IST|2026-12-12",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK371",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-12",
+                  "origin": {
+                    "code": "TAS",
+                    "city": "Tashkent",
+                    "timezone": "Asia/Tashkent"
+                  },
+                  "destination": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "departs": {
+                    "local": "2026-12-12T03:05",
+                    "utc": "2026-12-11T22:05:00+00:00",
+                    "timezone": "Asia/Tashkent"
+                  },
+                  "arrives": {
+                    "local": "2026-12-12T06:25",
+                    "utc": "2026-12-12T03:25:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "duration_minutes": 320
+                }
+              }
+            ],
+            "disruption": null
+          }
+        },
+        "repeated_as_text": {
+          "understood": [
+            {
+              "outcome": "already_known",
+              "kind": "flight",
+              "provider": "",
+              "title": "Flight TK371",
+              "route": "Tashkent → Istanbul",
+              "when": "12 Dec",
+              "status": "Unknown",
+              "changes": []
+            },
+            {
+              "outcome": "already_known",
+              "kind": "flight",
+              "provider": "",
+              "title": "Flight TK1979",
+              "route": "Istanbul → London",
+              "when": "12 Dec",
+              "status": "Unknown",
+              "changes": []
+            },
+            {
+              "outcome": "already_known",
+              "kind": "flight",
+              "provider": "",
+              "title": "Flight TK1986",
+              "route": "London → Istanbul",
+              "when": "20 Dec",
+              "status": "Unknown",
+              "changes": []
+            }
+          ],
+          "trip": {
+            "route": [],
+            "dates": null,
+            "bookings": [
+              {
+                "key": "flight||ZQ4T9P|TK1979|IST-LHR|2026-12-12",
+                "kind": "flight",
+                "title": "Flight TK1979 Istanbul → London",
+                "when": "2026-12-12 08:35 → 09:50",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              },
+              {
+                "key": "flight||ZQ4T9P|TK1986|LHR-IST|2026-12-20",
+                "kind": "flight",
+                "title": "Flight TK1986 London → Istanbul",
+                "when": "2026-12-20 16:40 → 23:35",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              },
+              {
+                "key": "flight||ZQ4T9P|TK371|TAS-IST|2026-12-12",
+                "kind": "flight",
+                "title": "Flight TK371 Tashkent → Istanbul",
+                "when": "2026-12-12 03:05 → 06:25",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              }
+            ],
+            "attention": [],
+            "days": [],
+            "activities": null,
+            "next": [],
+            "off_timeline": [],
+            "policy_version": "2026-10-16.2",
+            "context": {
+              "now": {
+                "utc": "2026-11-21T10:00:00+00:00",
+                "local": "2026-11-21T10:00",
+                "timezone": "UTC",
+                "clock": "live"
+              },
+              "planned_location": {
+                "basis": "planned",
+                "status": "unknown",
+                "reason": "trip_not_started"
+              }
+            },
+            "next_item": null,
+            "items": [
+              {
+                "key": "flight||ZQ4T9P|TK1979|IST-LHR|2026-12-12",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK1979",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-12",
+                  "origin": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "destination": {
+                    "code": "LHR",
+                    "city": "London",
+                    "timezone": "Europe/London"
+                  },
+                  "departs": {
+                    "local": "2026-12-12T08:35",
+                    "utc": "2026-12-12T05:35:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "arrives": {
+                    "local": "2026-12-12T09:50",
+                    "utc": "2026-12-12T09:50:00+00:00",
+                    "timezone": "Europe/London"
+                  },
+                  "duration_minutes": 255
+                }
+              },
+              {
+                "key": "flight||ZQ4T9P|TK1986|LHR-IST|2026-12-20",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK1986",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-20",
+                  "origin": {
+                    "code": "LHR",
+                    "city": "London",
+                    "timezone": "Europe/London"
+                  },
+                  "destination": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "departs": {
+                    "local": "2026-12-20T16:40",
+                    "utc": "2026-12-20T16:40:00+00:00",
+                    "timezone": "Europe/London"
+                  },
+                  "arrives": {
+                    "local": "2026-12-20T23:35",
+                    "utc": "2026-12-20T20:35:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "duration_minutes": 235
+                }
+              },
+              {
+                "key": "flight||ZQ4T9P|TK371|TAS-IST|2026-12-12",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK371",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-12",
+                  "origin": {
+                    "code": "TAS",
+                    "city": "Tashkent",
+                    "timezone": "Asia/Tashkent"
+                  },
+                  "destination": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "departs": {
+                    "local": "2026-12-12T03:05",
+                    "utc": "2026-12-11T22:05:00+00:00",
+                    "timezone": "Asia/Tashkent"
+                  },
+                  "arrives": {
+                    "local": "2026-12-12T06:25",
+                    "utc": "2026-12-12T03:25:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "duration_minutes": 320
+                }
+              }
+            ],
+            "disruption": null
+          }
+        }
+      }
+    },
+    "ru": {
+      "text": {
+        "first": {
+          "understood": [
+            {
+              "outcome": "new",
+              "kind": "flight",
+              "provider": "",
+              "title": "Рейс TK371",
+              "route": "Tashkent → Istanbul",
+              "when": "12 дек",
+              "status": "Неизвестно",
+              "changes": []
+            },
+            {
+              "outcome": "new",
+              "kind": "flight",
+              "provider": "",
+              "title": "Рейс TK1979",
+              "route": "Istanbul → London",
+              "when": "12 дек",
+              "status": "Неизвестно",
+              "changes": []
+            },
+            {
+              "outcome": "new",
+              "kind": "flight",
+              "provider": "",
+              "title": "Рейс TK1986",
+              "route": "London → Istanbul",
+              "when": "20 дек",
+              "status": "Неизвестно",
+              "changes": []
+            }
+          ],
+          "trip": {
+            "route": [],
+            "dates": null,
+            "bookings": [
+              {
+                "key": "flight||ZQ4T9P|TK1979|IST-LHR|2026-12-12",
+                "kind": "flight",
+                "title": "Рейс TK1979 Istanbul → London",
+                "when": "2026-12-12 08:35 → 09:50",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              },
+              {
+                "key": "flight||ZQ4T9P|TK1986|LHR-IST|2026-12-20",
+                "kind": "flight",
+                "title": "Рейс TK1986 London → Istanbul",
+                "when": "2026-12-20 16:40 → 23:35",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              },
+              {
+                "key": "flight||ZQ4T9P|TK371|TAS-IST|2026-12-12",
+                "kind": "flight",
+                "title": "Рейс TK371 Tashkent → Istanbul",
+                "when": "2026-12-12 03:05 → 06:25",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              }
+            ],
+            "attention": [],
+            "days": [],
+            "activities": null,
+            "next": [],
+            "off_timeline": [],
+            "policy_version": "2026-10-16.2",
+            "context": {
+              "now": {
+                "utc": "2026-11-21T10:00:00+00:00",
+                "local": "2026-11-21T10:00",
+                "timezone": "UTC",
+                "clock": "live"
+              },
+              "planned_location": {
+                "basis": "planned",
+                "status": "unknown",
+                "reason": "trip_not_started"
+              }
+            },
+            "next_item": null,
+            "items": [
+              {
+                "key": "flight||ZQ4T9P|TK1979|IST-LHR|2026-12-12",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK1979",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-12",
+                  "origin": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "destination": {
+                    "code": "LHR",
+                    "city": "London",
+                    "timezone": "Europe/London"
+                  },
+                  "departs": {
+                    "local": "2026-12-12T08:35",
+                    "utc": "2026-12-12T05:35:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "arrives": {
+                    "local": "2026-12-12T09:50",
+                    "utc": "2026-12-12T09:50:00+00:00",
+                    "timezone": "Europe/London"
+                  },
+                  "duration_minutes": 255
+                }
+              },
+              {
+                "key": "flight||ZQ4T9P|TK1986|LHR-IST|2026-12-20",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK1986",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-20",
+                  "origin": {
+                    "code": "LHR",
+                    "city": "London",
+                    "timezone": "Europe/London"
+                  },
+                  "destination": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "departs": {
+                    "local": "2026-12-20T16:40",
+                    "utc": "2026-12-20T16:40:00+00:00",
+                    "timezone": "Europe/London"
+                  },
+                  "arrives": {
+                    "local": "2026-12-20T23:35",
+                    "utc": "2026-12-20T20:35:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "duration_minutes": 235
+                }
+              },
+              {
+                "key": "flight||ZQ4T9P|TK371|TAS-IST|2026-12-12",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK371",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-12",
+                  "origin": {
+                    "code": "TAS",
+                    "city": "Tashkent",
+                    "timezone": "Asia/Tashkent"
+                  },
+                  "destination": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "departs": {
+                    "local": "2026-12-12T03:05",
+                    "utc": "2026-12-11T22:05:00+00:00",
+                    "timezone": "Asia/Tashkent"
+                  },
+                  "arrives": {
+                    "local": "2026-12-12T06:25",
+                    "utc": "2026-12-12T03:25:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "duration_minutes": 320
+                }
+              }
+            ],
+            "disruption": null
+          }
+        },
+        "repeated_as_text": {
+          "understood": [
+            {
+              "outcome": "already_known",
+              "kind": "flight",
+              "provider": "",
+              "title": "Рейс TK371",
+              "route": "Tashkent → Istanbul",
+              "when": "12 дек",
+              "status": "Неизвестно",
+              "changes": []
+            },
+            {
+              "outcome": "already_known",
+              "kind": "flight",
+              "provider": "",
+              "title": "Рейс TK1979",
+              "route": "Istanbul → London",
+              "when": "12 дек",
+              "status": "Неизвестно",
+              "changes": []
+            },
+            {
+              "outcome": "already_known",
+              "kind": "flight",
+              "provider": "",
+              "title": "Рейс TK1986",
+              "route": "London → Istanbul",
+              "when": "20 дек",
+              "status": "Неизвестно",
+              "changes": []
+            }
+          ],
+          "trip": {
+            "route": [],
+            "dates": null,
+            "bookings": [
+              {
+                "key": "flight||ZQ4T9P|TK1979|IST-LHR|2026-12-12",
+                "kind": "flight",
+                "title": "Рейс TK1979 Istanbul → London",
+                "when": "2026-12-12 08:35 → 09:50",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              },
+              {
+                "key": "flight||ZQ4T9P|TK1986|LHR-IST|2026-12-20",
+                "kind": "flight",
+                "title": "Рейс TK1986 London → Istanbul",
+                "when": "2026-12-20 16:40 → 23:35",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              },
+              {
+                "key": "flight||ZQ4T9P|TK371|TAS-IST|2026-12-12",
+                "kind": "flight",
+                "title": "Рейс TK371 Tashkent → Istanbul",
+                "when": "2026-12-12 03:05 → 06:25",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              }
+            ],
+            "attention": [],
+            "days": [],
+            "activities": null,
+            "next": [],
+            "off_timeline": [],
+            "policy_version": "2026-10-16.2",
+            "context": {
+              "now": {
+                "utc": "2026-11-21T10:00:00+00:00",
+                "local": "2026-11-21T10:00",
+                "timezone": "UTC",
+                "clock": "live"
+              },
+              "planned_location": {
+                "basis": "planned",
+                "status": "unknown",
+                "reason": "trip_not_started"
+              }
+            },
+            "next_item": null,
+            "items": [
+              {
+                "key": "flight||ZQ4T9P|TK1979|IST-LHR|2026-12-12",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK1979",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-12",
+                  "origin": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "destination": {
+                    "code": "LHR",
+                    "city": "London",
+                    "timezone": "Europe/London"
+                  },
+                  "departs": {
+                    "local": "2026-12-12T08:35",
+                    "utc": "2026-12-12T05:35:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "arrives": {
+                    "local": "2026-12-12T09:50",
+                    "utc": "2026-12-12T09:50:00+00:00",
+                    "timezone": "Europe/London"
+                  },
+                  "duration_minutes": 255
+                }
+              },
+              {
+                "key": "flight||ZQ4T9P|TK1986|LHR-IST|2026-12-20",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK1986",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-20",
+                  "origin": {
+                    "code": "LHR",
+                    "city": "London",
+                    "timezone": "Europe/London"
+                  },
+                  "destination": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "departs": {
+                    "local": "2026-12-20T16:40",
+                    "utc": "2026-12-20T16:40:00+00:00",
+                    "timezone": "Europe/London"
+                  },
+                  "arrives": {
+                    "local": "2026-12-20T23:35",
+                    "utc": "2026-12-20T20:35:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "duration_minutes": 235
+                }
+              },
+              {
+                "key": "flight||ZQ4T9P|TK371|TAS-IST|2026-12-12",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK371",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-12",
+                  "origin": {
+                    "code": "TAS",
+                    "city": "Tashkent",
+                    "timezone": "Asia/Tashkent"
+                  },
+                  "destination": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "departs": {
+                    "local": "2026-12-12T03:05",
+                    "utc": "2026-12-11T22:05:00+00:00",
+                    "timezone": "Asia/Tashkent"
+                  },
+                  "arrives": {
+                    "local": "2026-12-12T06:25",
+                    "utc": "2026-12-12T03:25:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "duration_minutes": 320
+                }
+              }
+            ],
+            "disruption": null
+          }
+        }
+      },
+      "pdf": {
+        "first": {
+          "understood": [
+            {
+              "outcome": "new",
+              "kind": "flight",
+              "provider": "",
+              "title": "Рейс TK371",
+              "route": "Tashkent → Istanbul",
+              "when": "12 дек",
+              "status": "Неизвестно",
+              "changes": []
+            },
+            {
+              "outcome": "new",
+              "kind": "flight",
+              "provider": "",
+              "title": "Рейс TK1979",
+              "route": "Istanbul → London",
+              "when": "12 дек",
+              "status": "Неизвестно",
+              "changes": []
+            },
+            {
+              "outcome": "new",
+              "kind": "flight",
+              "provider": "",
+              "title": "Рейс TK1986",
+              "route": "London → Istanbul",
+              "when": "20 дек",
+              "status": "Неизвестно",
+              "changes": []
+            }
+          ],
+          "trip": {
+            "route": [],
+            "dates": null,
+            "bookings": [
+              {
+                "key": "flight||ZQ4T9P|TK1979|IST-LHR|2026-12-12",
+                "kind": "flight",
+                "title": "Рейс TK1979 Istanbul → London",
+                "when": "2026-12-12 08:35 → 09:50",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              },
+              {
+                "key": "flight||ZQ4T9P|TK1986|LHR-IST|2026-12-20",
+                "kind": "flight",
+                "title": "Рейс TK1986 London → Istanbul",
+                "when": "2026-12-20 16:40 → 23:35",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              },
+              {
+                "key": "flight||ZQ4T9P|TK371|TAS-IST|2026-12-12",
+                "kind": "flight",
+                "title": "Рейс TK371 Tashkent → Istanbul",
+                "when": "2026-12-12 03:05 → 06:25",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              }
+            ],
+            "attention": [],
+            "days": [],
+            "activities": null,
+            "next": [],
+            "off_timeline": [],
+            "policy_version": "2026-10-16.2",
+            "context": {
+              "now": {
+                "utc": "2026-11-21T10:00:00+00:00",
+                "local": "2026-11-21T10:00",
+                "timezone": "UTC",
+                "clock": "live"
+              },
+              "planned_location": {
+                "basis": "planned",
+                "status": "unknown",
+                "reason": "trip_not_started"
+              }
+            },
+            "next_item": null,
+            "items": [
+              {
+                "key": "flight||ZQ4T9P|TK1979|IST-LHR|2026-12-12",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK1979",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-12",
+                  "origin": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "destination": {
+                    "code": "LHR",
+                    "city": "London",
+                    "timezone": "Europe/London"
+                  },
+                  "departs": {
+                    "local": "2026-12-12T08:35",
+                    "utc": "2026-12-12T05:35:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "arrives": {
+                    "local": "2026-12-12T09:50",
+                    "utc": "2026-12-12T09:50:00+00:00",
+                    "timezone": "Europe/London"
+                  },
+                  "duration_minutes": 255
+                }
+              },
+              {
+                "key": "flight||ZQ4T9P|TK1986|LHR-IST|2026-12-20",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK1986",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-20",
+                  "origin": {
+                    "code": "LHR",
+                    "city": "London",
+                    "timezone": "Europe/London"
+                  },
+                  "destination": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "departs": {
+                    "local": "2026-12-20T16:40",
+                    "utc": "2026-12-20T16:40:00+00:00",
+                    "timezone": "Europe/London"
+                  },
+                  "arrives": {
+                    "local": "2026-12-20T23:35",
+                    "utc": "2026-12-20T20:35:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "duration_minutes": 235
+                }
+              },
+              {
+                "key": "flight||ZQ4T9P|TK371|TAS-IST|2026-12-12",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK371",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-12",
+                  "origin": {
+                    "code": "TAS",
+                    "city": "Tashkent",
+                    "timezone": "Asia/Tashkent"
+                  },
+                  "destination": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "departs": {
+                    "local": "2026-12-12T03:05",
+                    "utc": "2026-12-11T22:05:00+00:00",
+                    "timezone": "Asia/Tashkent"
+                  },
+                  "arrives": {
+                    "local": "2026-12-12T06:25",
+                    "utc": "2026-12-12T03:25:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "duration_minutes": 320
+                }
+              }
+            ],
+            "disruption": null
+          }
+        },
+        "repeated_as_text": {
+          "understood": [
+            {
+              "outcome": "already_known",
+              "kind": "flight",
+              "provider": "",
+              "title": "Рейс TK371",
+              "route": "Tashkent → Istanbul",
+              "when": "12 дек",
+              "status": "Неизвестно",
+              "changes": []
+            },
+            {
+              "outcome": "already_known",
+              "kind": "flight",
+              "provider": "",
+              "title": "Рейс TK1979",
+              "route": "Istanbul → London",
+              "when": "12 дек",
+              "status": "Неизвестно",
+              "changes": []
+            },
+            {
+              "outcome": "already_known",
+              "kind": "flight",
+              "provider": "",
+              "title": "Рейс TK1986",
+              "route": "London → Istanbul",
+              "when": "20 дек",
+              "status": "Неизвестно",
+              "changes": []
+            }
+          ],
+          "trip": {
+            "route": [],
+            "dates": null,
+            "bookings": [
+              {
+                "key": "flight||ZQ4T9P|TK1979|IST-LHR|2026-12-12",
+                "kind": "flight",
+                "title": "Рейс TK1979 Istanbul → London",
+                "when": "2026-12-12 08:35 → 09:50",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              },
+              {
+                "key": "flight||ZQ4T9P|TK1986|LHR-IST|2026-12-20",
+                "kind": "flight",
+                "title": "Рейс TK1986 London → Istanbul",
+                "when": "2026-12-20 16:40 → 23:35",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              },
+              {
+                "key": "flight||ZQ4T9P|TK371|TAS-IST|2026-12-12",
+                "kind": "flight",
+                "title": "Рейс TK371 Tashkent → Istanbul",
+                "when": "2026-12-12 03:05 → 06:25",
+                "status": "unknown",
+                "provider": null,
+                "reference": "ZQ4T9P"
+              }
+            ],
+            "attention": [],
+            "days": [],
+            "activities": null,
+            "next": [],
+            "off_timeline": [],
+            "policy_version": "2026-10-16.2",
+            "context": {
+              "now": {
+                "utc": "2026-11-21T10:00:00+00:00",
+                "local": "2026-11-21T10:00",
+                "timezone": "UTC",
+                "clock": "live"
+              },
+              "planned_location": {
+                "basis": "planned",
+                "status": "unknown",
+                "reason": "trip_not_started"
+              }
+            },
+            "next_item": null,
+            "items": [
+              {
+                "key": "flight||ZQ4T9P|TK1979|IST-LHR|2026-12-12",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK1979",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-12",
+                  "origin": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "destination": {
+                    "code": "LHR",
+                    "city": "London",
+                    "timezone": "Europe/London"
+                  },
+                  "departs": {
+                    "local": "2026-12-12T08:35",
+                    "utc": "2026-12-12T05:35:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "arrives": {
+                    "local": "2026-12-12T09:50",
+                    "utc": "2026-12-12T09:50:00+00:00",
+                    "timezone": "Europe/London"
+                  },
+                  "duration_minutes": 255
+                }
+              },
+              {
+                "key": "flight||ZQ4T9P|TK1986|LHR-IST|2026-12-20",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK1986",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-20",
+                  "origin": {
+                    "code": "LHR",
+                    "city": "London",
+                    "timezone": "Europe/London"
+                  },
+                  "destination": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "departs": {
+                    "local": "2026-12-20T16:40",
+                    "utc": "2026-12-20T16:40:00+00:00",
+                    "timezone": "Europe/London"
+                  },
+                  "arrives": {
+                    "local": "2026-12-20T23:35",
+                    "utc": "2026-12-20T20:35:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "duration_minutes": 235
+                }
+              },
+              {
+                "key": "flight||ZQ4T9P|TK371|TAS-IST|2026-12-12",
+                "kind": "flight",
+                "provider": null,
+                "reference": "ZQ4T9P",
+                "status": "unknown",
+                "revision": {
+                  "current": 1,
+                  "count": 1,
+                  "changed_fields": []
+                },
+                "detail": {
+                  "carrier": "TK",
+                  "flight_number": "TK371",
+                  "cabin": null,
+                  "passengers": 2,
+                  "service_date": "2026-12-12",
+                  "origin": {
+                    "code": "TAS",
+                    "city": "Tashkent",
+                    "timezone": "Asia/Tashkent"
+                  },
+                  "destination": {
+                    "code": "IST",
+                    "city": "Istanbul",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "departs": {
+                    "local": "2026-12-12T03:05",
+                    "utc": "2026-12-11T22:05:00+00:00",
+                    "timezone": "Asia/Tashkent"
+                  },
+                  "arrives": {
+                    "local": "2026-12-12T06:25",
+                    "utc": "2026-12-12T03:25:00+00:00",
+                    "timezone": "Europe/Istanbul"
+                  },
+                  "duration_minutes": 320
+                }
+              }
+            ],
+            "disruption": null
+          }
+        }
+      }
+    }
+  }
+}

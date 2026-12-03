@@ -4,7 +4,7 @@
     GET  /demo/sample         a new session with the three sample bookings
     POST /demo/import         {session?, text | sample} -> what Atlas understood + the trip
     GET  /demo/trip/{session} the current trip picture
-    POST /demo/reset          {session} -> the session and everything in it are gone
+    POST /demo/reset          {session} -> end access; preserve required real-world transaction records
     GET  /health
 
 Privacy (docs/ATLAS_RELEASE.md): raw documents are never logged or returned
@@ -33,10 +33,12 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse
 
 from app.atlas_web import intake, view
-from app.atlas_web.sessions import DemoSession, SessionStore
+from app.atlas_web.sessions import DemoSession, SessionStore, validate_production_storage
+from app.atlas_web.localization import AtlasJSONResponse as JSONResponse, choose_language, language
+from app.atlas_web.pdf_import import PDFError, PDFExtractor, MAX_PDF_BYTES
 from app.atlas_web.revenue import revenue_router
 from app.config import get_settings
 from app.jobs.queue import PermanentJobError, RetryableJobError
@@ -108,10 +110,15 @@ def _page_template() -> str:
 def create_app(*, store: SessionStore | None = None, clock: Callable[[], float] = time.monotonic,
                utcnow: Callable[[], datetime] | None = None) -> FastAPI:
     if store is None:
+        settings = get_settings()
+        validate_production_storage(settings)
         store = SessionStore(
-            database_url=get_settings().database_url,
+            database_url=settings.database_url,
+            ttl_seconds=settings.atlas_session_ttl_seconds,
+            max_sessions=settings.atlas_max_sessions,
         )
     limiter = RateLimiter(clock)
+    pdf_extractor = PDFExtractor()
     utcnow = utcnow or (lambda: datetime.now(timezone.utc))
     template = _page_template()
     app = FastAPI(title="Korsakov Atlas demo", docs_url=None, redoc_url=None, openapi_url=None)
@@ -119,17 +126,32 @@ def create_app(*, store: SessionStore | None = None, clock: Callable[[], float] 
 
     @app.middleware("http")
     async def headers(request: Request, call_next):  # noqa: ANN001, ANN202
-        response = await call_next(request)
+        selected = choose_language(request.headers.get("x-atlas-language"), request.headers.get("accept-language"))
+        marker = language.set(selected)
+        try:
+            try:
+                response = await call_next(request)
+            except Exception as exc:
+                # Consume endpoint failures before ASGI can log raw traceback.
+                response = await unhandled(request, exc)
+        finally:
+            language.reset(marker)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
         if request.url.path.startswith("/demo"):
             response.headers["Cache-Control"] = "no-store"
+            response.headers["Content-Language"] = selected
+            response.headers["Vary"] = "X-Atlas-Language, Accept-Language"
         return response
 
     @app.exception_handler(Exception)
     async def unhandled(request: Request, exc: Exception) -> JSONResponse:
-        log.error("error path=%s type=%s", request.url.path, type(exc).__name__)    # never the request body
-        return JSONResponse(status_code=500, content={"message": "Something went wrong. Nothing was saved."})
+        # A concrete URL may contain the bearer token in /demo/trip/{token}.
+        # Log only the registered route template, never the URL, body or error
+        # message. Fail closed when routing has not selected a template.
+        route = getattr(request.scope.get("route"), "path", None)
+        log.error("error route=%s type=%s", route if isinstance(route, str) else "unmatched", type(exc).__name__)
+        return JSONResponse(status_code=500, content={"message": "Something went wrong. The result could not be confirmed."})
 
     def limited(request: Request, bucket: str) -> JSONResponse | None:
         if limiter.allow(bucket, _visitor(request)):
@@ -138,10 +160,20 @@ def create_app(*, store: SessionStore | None = None, clock: Callable[[], float] 
 
     def trip(s: DemoSession) -> dict[str, Any]:
         now = atlas_demo.NOW if s.clock_mode == "demo" else utcnow()
-        return view.picture(s.db, s.trip_id, s.world, now_utc=now, clock=s.clock_mode,
-                            fallback_timezone=s.client_timezone)
+        try:
+            picture = view.picture(s.db, s.trip_id, s.world, now_utc=now, clock=s.clock_mode,
+                                   fallback_timezone=s.client_timezone)
+            # Cached sessions outlive requests. Release the read transaction
+            # now, or file SQLite keeps a shared lock that blocks another
+            # traveller's write. Mutations are committed by callers before
+            # rendering; expire_on_commit=False keeps their ORM objects usable.
+            s.db.commit()
+            return picture
+        except Exception:
+            s.db.rollback()
+            raise
 
-    def ingest_one(s: DemoSession, raw: str, kind: str, source: str) -> dict[str, Any]:
+    def ingest_one(s: DemoSession, raw: str, kind: str, source: str, *, commit: bool = True) -> dict[str, Any]:
         items = atlas_demo.items_of(s.db, s.trip_id)
         before = {k: (v.status, v.current_revision) for k, v in items.items()}
         report = ingest.import_document(
@@ -153,9 +185,45 @@ def create_app(*, store: SessionStore | None = None, clock: Callable[[], float] 
             received_at=utcnow(),
             retain_raw=False,
         )
-        s.db.commit()
+        if commit:
+            s.db.commit()
         item = report.item
+        if item is None and "unparsed_document" in report.issues:
+            return dict(UNREADABLE)
         return view.understood(item, report, before.get(item.identity) if item is not None else None)
+
+    def ingest_document(s: DemoSession, raw: str, kind: str, source: str) -> list[dict[str, Any]]:
+        """Commit all bookings from one public document, or none of them.
+
+        Journey imports can create source/issue rows even when a segment is
+        ambiguous. Public refusals promise no trip changes, including those
+        rows and any earlier segment revisions, so roll the transaction back.
+        The caller holds the session lock throughout this operation.
+        """
+        try:
+            cards = []
+            for part in intake.split(raw, kind):
+                card = ingest_one(s, part, kind, source, commit=False)
+                if card["outcome"] in {"unreadable", "ambiguous"}:
+                    s.db.rollback()
+                    return [card]
+                cards.append(card)
+            s.db.commit()
+            return cards
+        except intake.UnreadableDocument:
+            s.db.rollback()
+            return [dict(UNREADABLE)]
+        except Exception:
+            # Keep cached ORM sessions usable after a parser/database failure.
+            # The existing exception handler returns a sanitized response.
+            s.db.rollback()
+            raise
+
+    def unreadable_response(s: DemoSession | None) -> JSONResponse:
+        if s is None:
+            return JSONResponse({"session": None, "understood": UNREADABLE, "trip": None})
+        with s.lock:
+            return JSONResponse({"session": s.token, "understood": UNREADABLE, "trip": trip(s)})
 
     @app.get("/", response_class=HTMLResponse)
     def home() -> HTMLResponse:
@@ -189,6 +257,8 @@ def create_app(*, store: SessionStore | None = None, clock: Callable[[], float] 
             payload = json.loads(body or b"{}")
         except ValueError:
             return JSONResponse(status_code=400, content={"message": "Send the document as JSON text."})
+        if not isinstance(payload, dict):
+            return JSONResponse(status_code=400, content={"message": "Send the document as JSON text."})
         token = payload.get("session")
         s = store.get(token) if token else None
         if token and s is None:
@@ -207,15 +277,68 @@ def create_app(*, store: SessionStore | None = None, clock: Callable[[], float] 
             except intake.TooLarge:
                 return JSONResponse(status_code=413, content={"message": "This document is too large for the demo "
                                                                          "(limit 150 KB)."})
+            except intake.UnreadableDocument:
+                return unreadable_response(s)
             kind, source = intake.recognise(raw), "pasted"
             if kind is None:                       # not stored, not sent anywhere
                 log.info("import outcome=unreadable")
-                return JSONResponse({"session": s.token if s else None, "understood": UNREADABLE,
-                                     "trip": trip(s) if s else None})
+                return unreadable_response(s)
         s = s or store.create(clock_mode=clock_mode, client_timezone=client_timezone)
         with s.lock:
-            card = ingest_one(s, raw, kind, source)
-            log.info("import outcome=%s kind=%s", card["outcome"], kind)
+            cards = ingest_document(s, raw, kind, source)
+            card = cards[0] if len(cards) == 1 else cards   # one booking keeps the one-card response
+            log.info("import outcome=%s kind=%s bookings=%d", cards[0]["outcome"], kind, len(cards))
+            return JSONResponse({"session": s.token, "understood": card, "trip": trip(s)})
+
+    def bearer(request: Request) -> str | None:
+        header = request.headers.get("authorization", "")
+        if not header:
+            return None
+        scheme, _, token = header.partition(" ")
+        if scheme.lower() != "bearer" or not token or len(token) > 512 or any(c.isspace() for c in token):
+            raise ValueError("invalid_session_header")
+        return token
+
+    @app.post("/demo/import/pdf")
+    async def import_pdf(request: Request) -> JSONResponse:
+        if (refused := limited(request, "import")) is not None:
+            return refused
+        if request.headers.get("content-type", "").split(";", 1)[0].lower() != "application/pdf":
+            return JSONResponse(status_code=415, content={"code": "pdf_content_type", "message": "Send a PDF document."})
+        try:
+            token = bearer(request)
+        except ValueError:
+            return JSONResponse(status_code=400, content={"message": "The session header is invalid."})
+        s = store.get(token) if token else None
+        if token and s is None:
+            return JSONResponse(status_code=404, content=ENDED)
+        chunks = bytearray()
+        async for chunk in request.stream():
+            if len(chunks) + len(chunk) > MAX_PDF_BYTES:
+                error = PDFError("pdf_too_large")
+                return JSONResponse(status_code=error.status, content={"code": error.code, "message": error.message})
+            chunks.extend(chunk)
+        try:
+            text = await pdf_extractor.extract(bytes(chunks))
+            raw = intake.prepare(text, force_body=True)
+        except PDFError as error:
+            return JSONResponse(status_code=error.status, content={"code": error.code, "message": error.message})
+        except intake.TooLarge:
+            error = PDFError("pdf_too_much_text")
+            return JSONResponse(status_code=error.status, content={"code": error.code, "message": error.message})
+        except intake.UnreadableDocument:
+            return unreadable_response(s)
+        kind = intake.recognise(raw)
+        if kind is None:
+            return unreadable_response(s)
+        zone = _client_timezone(request.headers.get("x-atlas-timezone"))
+        if s is not None and zone:
+            store.set_client_timezone(s, zone)
+        s = s or store.create(clock_mode="live", client_timezone=zone)
+        with s.lock:
+            cards = ingest_document(s, raw, kind, "pdf")
+            card = cards[0] if len(cards) == 1 else cards
+            log.info("import outcome=%s kind=%s source=pdf bookings=%d", cards[0]["outcome"], kind, len(cards))
             return JSONResponse({"session": s.token, "understood": card, "trip": trip(s)})
 
     @app.post("/demo/plan/role")
@@ -1000,6 +1123,14 @@ def create_app(*, store: SessionStore | None = None, clock: Callable[[], float] 
             return JSONResponse(status_code=404, content=ENDED)
         with s.lock:
             return JSONResponse({"session": s.token, "trip": trip(s)})
+
+    @app.get("/demo/trip")
+    def get_trip_authenticated(request: Request) -> JSONResponse:
+        try:
+            token = bearer(request)
+        except ValueError:
+            return JSONResponse(status_code=400, content={"message": "The session header is invalid."})
+        return get_trip(token or "", request)
 
     @app.post("/demo/reset")
     async def reset(request: Request) -> JSONResponse:

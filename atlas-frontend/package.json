@@ -12,6 +12,7 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "check:privacy": "node scripts/check-privacy-policy.mjs",
     "start": "node .output/server/index.mjs"
   },
   "overrides": {

@@ -4,8 +4,16 @@
 #   PROJECT=<gcp-project-id> deploy/atlas_cloud_run.sh
 #   PROJECT=... MIN_INSTANCES=1 deploy/atlas_cloud_run.sh     # demo day: no cold start
 #
-# One instance on purpose: demo sessions live in memory (see app/atlas_web/sessions.py).
+# Historical demo deployment only. Cloud Run's writable container filesystem
+# is ephemeral; this script does not provision a durable database or set an
+# approved retention period. Use the repository's production deployment guide
+# for the traveller app. Existing remote service settings are not audited here.
 set -euo pipefail
+
+if [[ "${HOTELBOT_ENV:-dev}" == "prod" ]]; then
+  echo "This historical demo script cannot deploy production Atlas. Configure persistent SQL storage and an approved retention period through the production deployment guide." >&2
+  exit 2
+fi
 
 PROJECT="${PROJECT:?set PROJECT to the Google Cloud project id}"
 REGION="${REGION:-europe-west1}"

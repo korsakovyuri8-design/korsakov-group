@@ -1,3 +1,5 @@
+import { getSessionGeneration, subscribeSessionChanges } from "./storage";
+import { getLanguage } from "./i18n";
 // Atlas data boundary. The UI only talks to this module and never knows which provider is active.
 // Selected by environment only. Production builds → ApiAtlasProvider (same-origin relative URLs,
 // VITE_ATLAS_API_BASE to override). Dev server → DemoAtlasProvider (design preview).
@@ -10,27 +12,49 @@ import { ApiAtlasProvider } from "./providers/api";
 const choice = import.meta.env["VITE_ATLAS_PROVIDER"] ?? (import.meta.env.PROD ? "api" : "demo");
 const provider: AtlasProvider = choice === "api" ? ApiAtlasProvider : DemoAtlasProvider;
 
-export const scenarioOptions = provider.scenarios;
-export const sampleImportText = provider.sampleImportText;
+export const scenarioOptions = import.meta.env.PROD ? [] : provider.scenarios;
+export const sampleImportText = import.meta.env.PROD ? undefined : provider.sampleImportText;
 export const isLive = provider.live;
-export const canStartSample = !!provider.startSample;
+export const canStartSample = !import.meta.env.PROD && !!provider.startSample;
 
 export const atlasQuery = (scenario?: TripStateKind) =>
-  queryOptions({ queryKey: ["atlas", "state", scenario ?? "live"], queryFn: () => provider.getState(scenario) });
+  queryOptions({ queryKey: ["atlas", "state", scenario ?? "live", getLanguage(), getSessionGeneration()], queryFn: () => provider.getState(scenario) });
 
-/** The returned trip replaces the UI state — nothing is mutated locally. */
-const apply = (qc: QueryClient) => (r: ImportResult) => {
-  if (r.ok && r.state) qc.setQueryData<AtlasState>(atlasQuery().queryKey, r.state);
-  if (!r.ok && r.reason === "ended") void qc.invalidateQueries({ queryKey: atlasQuery().queryKey });
-  return r;
+type StateKey = ReturnType<typeof atlasQuery>["queryKey"];
+/** Keep a response in the language/session generation that initiated it. */
+function putState(qc: QueryClient, key: StateKey, state: AtlasState) {
+  if (key[4] !== getSessionGeneration()) return;
+  qc.setQueryData<AtlasState>(key, state);
+  if (key[3] !== getLanguage()) void qc.invalidateQueries({ queryKey: atlasQuery().queryKey });
+}
+
+/** Cross-tab token changes revoke every old view before actions can continue. */
+export function watchSessionChanges(qc: QueryClient, notify: () => void) {
+  return subscribeSessionChanges(() => {
+    void qc.cancelQueries({ queryKey: ["atlas", "state"] });
+    qc.removeQueries({ queryKey: ["atlas", "state"] });
+    notify();
+  });
+}
+
+const apply = (qc: QueryClient) => {
+  const key = atlasQuery().queryKey;
+  return (r: ImportResult) => {
+    if (r.ok && r.state) putState(qc, key, r.state);
+    if (!r.ok && r.reason === "ended" && key[4] === getSessionGeneration()) void qc.invalidateQueries({ queryKey: ["atlas", "state"] });
+    return r;
+  };
 };
 
-export const importBooking = (qc: QueryClient, input: ImportInput) => provider.importBooking(input).then(apply(qc));
-export const startSample = (qc: QueryClient) =>
-  provider.startSample ? provider.startSample().then(apply(qc)) : Promise.resolve<ImportResult>({ ok: false, reason: "unsupported", message: "No sample available." });
+export const importBooking = (qc: QueryClient, input: ImportInput) => { const update = apply(qc); return provider.importBooking(input).then(update); };
+export const startSample = (qc: QueryClient) => {
+  const update = apply(qc);
+  return provider.startSample ? provider.startSample().then(update) : Promise.resolve<ImportResult>({ ok: false, reason: "unsupported", message: "No sample available." });
+};
 export const startAgain = async (qc: QueryClient) => {
   await provider.reset?.();
-  await qc.invalidateQueries({ queryKey: atlasQuery().queryKey });
+  qc.removeQueries({ queryKey: ["atlas", "state"], type: "inactive" });
+  await qc.resetQueries({ queryKey: ["atlas", "state"] });
 };
 
 export const answerPlanDate = async (
@@ -38,6 +62,7 @@ export const answerPlanDate = async (
   planKey: string,
   value: string,
 ) => {
+  const stateKey = atlasQuery().queryKey;
   if (!provider.answerPlanDate) return undefined;
 
   const state = await provider.answerPlanDate(
@@ -45,10 +70,7 @@ export const answerPlanDate = async (
     value,
   );
 
-  qc.setQueryData<AtlasState>(
-    atlasQuery().queryKey,
-    state,
-  );
+  putState(qc, stateKey, state);
 
   return state;
 };
@@ -59,10 +81,11 @@ export const answerStayIntent = async (
   planKey: string,
   value: boolean,
 ) => {
+  const stateKey = atlasQuery().queryKey;
   if (!provider.answerStayIntent) return undefined;
 
   const state = await provider.answerStayIntent(planKey, value);
-  qc.setQueryData<AtlasState>(atlasQuery().queryKey, state);
+  putState(qc, stateKey, state);
   return state;
 };
 
@@ -71,10 +94,11 @@ export const answerOrigin = async (
   planKey: string,
   origin: string,
 ) => {
+  const stateKey = atlasQuery().queryKey;
   if (!provider.answerOrigin) return undefined;
 
   const state = await provider.answerOrigin(planKey, origin);
-  qc.setQueryData<AtlasState>(atlasQuery().queryKey, state);
+  putState(qc, stateKey, state);
   return state;
 };
 
@@ -87,10 +111,11 @@ export const answerPlaceRole = async (
   planKey: string,
   role: "venue" | "stay" | "both",
 ) => {
+  const stateKey = atlasQuery().queryKey;
   if (!provider.answerPlaceRole) return undefined;
 
   const state = await provider.answerPlaceRole(planKey, role);
-  qc.setQueryData<AtlasState>(atlasQuery().queryKey, state);
+  putState(qc, stateKey, state);
   return state;
 };
 
@@ -100,10 +125,11 @@ export const planRoute = async (
   qc: QueryClient,
   planKey: string,
 ) => {
+  const stateKey = atlasQuery().queryKey;
   if (!provider.planRoute) return undefined;
 
   const state = await provider.planRoute(planKey);
-  qc.setQueryData<AtlasState>(atlasQuery().queryKey, state);
+  putState(qc, stateKey, state);
   return state;
 };
 
@@ -113,6 +139,7 @@ export const answerArrivalTime = async (
   planKey: string,
   value: string,
 ) => {
+  const stateKey = atlasQuery().queryKey;
   if (!provider.answerArrivalTime) return undefined;
 
   const state = await provider.answerArrivalTime(
@@ -120,10 +147,7 @@ export const answerArrivalTime = async (
     value,
   );
 
-  qc.setQueryData<AtlasState>(
-    atlasQuery().queryKey,
-    state,
-  );
+  putState(qc, stateKey, state);
 
   return state;
 };
@@ -134,14 +158,12 @@ export const answerPartySize = async (
   planKey: string,
   value: number,
 ) => {
+  const stateKey = atlasQuery().queryKey;
   if (!provider.answerPartySize) return undefined;
 
   const state = await provider.answerPartySize(planKey, value);
 
-  qc.setQueryData<AtlasState>(
-    atlasQuery().queryKey,
-    state,
-  );
+  putState(qc, stateKey, state);
 
   return state;
 };
@@ -189,6 +211,7 @@ export const cancelTransfer = async (
   planKey: string,
   transactionId: string,
 ) => {
+  const stateKey = atlasQuery().queryKey;
   if (!provider.cancelTransfer) return undefined;
 
   try {
@@ -197,16 +220,13 @@ export const cancelTransfer = async (
       transactionId,
     );
 
-    qc.setQueryData<AtlasState>(
-      atlasQuery().queryKey,
-      result.state,
-    );
+    putState(qc, stateKey, result.state);
 
     return result;
   } catch (error) {
     // Outcome may be uncertain. Refresh authoritative state.
     void qc.invalidateQueries({
-      queryKey: atlasQuery().queryKey,
+      queryKey: stateKey,
     });
     throw error;
   }
@@ -220,6 +240,7 @@ export const confirmTransfer = async (
   planKey: string,
   quoteId: string,
 ) => {
+  const stateKey = atlasQuery().queryKey;
   if (!provider.confirmTransfer) return undefined;
 
   try {
@@ -228,16 +249,13 @@ export const confirmTransfer = async (
       quoteId,
     );
 
-    qc.setQueryData<AtlasState>(
-      atlasQuery().queryKey,
-      result.state,
-    );
+    putState(qc, stateKey, result.state);
 
     return result.transaction;
   } catch (error) {
     // An interrupted request is not evidence that no booking occurred.
     void qc.invalidateQueries({
-      queryKey: atlasQuery().queryKey,
+      queryKey: stateKey,
     });
     throw error;
   }

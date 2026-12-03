@@ -117,6 +117,9 @@ def test_default_app_store_uses_configured_database_url(
         "get_settings",
         lambda: SimpleNamespace(
             database_url="sqlite:///configured-atlas.db",
+            env="dev",
+            atlas_session_ttl_seconds=90 * 24 * 60 * 60,
+            atlas_max_sessions=50,
         ),
     )
     monkeypatch.setattr(
@@ -129,4 +132,85 @@ def test_default_app_store_uses_configured_database_url(
 
     assert seen == {
         "database_url": "sqlite:///configured-atlas.db",
+        "ttl_seconds": 90 * 24 * 60 * 60,
+        "max_sessions": 50,
     }
+
+
+def test_trip_survives_next_day_and_process_restart_with_configured_retention(tmp_path):
+    from fastapi.testclient import TestClient
+    from app.atlas_web.app import create_app
+
+    clock = Clock()
+    url = f"sqlite:///{tmp_path / 'atlas.db'}"
+    first = SessionStore(database_url=url, clock=clock, ttl_seconds=90 * 86400)
+    try:
+        with TestClient(create_app(store=first)) as client:
+            result = client.post("/demo/import", json={"sample": "flight"}).json()
+            token = result["session"]
+            original_items = result["trip"]["items"]
+    finally:
+        first.close()
+    clock.t += 86400
+    second = SessionStore(database_url=url, clock=clock, ttl_seconds=90 * 86400)
+    try:
+        with TestClient(create_app(store=second)) as client:
+            response = client.get("/demo/trip", headers={"Authorization": f"Bearer {token}"})
+            assert response.status_code == 200
+            assert response.json()["trip"]["items"] == original_items
+            assert client.post("/demo/reset", json={"session": token}).json()["ok"] is True
+    finally:
+        second.close()
+    third = SessionStore(database_url=url, clock=clock, ttl_seconds=90 * 86400)
+    try:
+        assert third.get(token) is None
+        with third.factory() as db:
+            assert list(db.scalars(select(Trip))) == []
+    finally:
+        third.close()
+
+
+def test_cache_capacity_never_deletes_durable_trips(tmp_path):
+    store = SessionStore(database_url=f"sqlite:///{tmp_path / 'atlas.db'}", max_sessions=1)
+    try:
+        first = store.create()
+        first_token, first_id = first.token, first.trip_id
+        second = store.create()
+        second_token, second_id = second.token, second.trip_id
+        assert len(store) == 1
+        assert store.get(first_token).trip_id == first_id
+        assert store.get(second_token).trip_id == second_id
+        with store.factory() as db:
+            assert len(list(db.scalars(select(Trip)))) == 2
+    finally:
+        store.close()
+
+
+def test_another_worker_delete_revokes_cached_access(tmp_path):
+    url = f"sqlite:///{tmp_path / 'atlas.db'}"
+    first, second = SessionStore(database_url=url), SessionStore(database_url=url)
+    try:
+        created = first.create()
+        token = created.token
+        assert first.get(token) is not None
+        assert second.drop(token) is True
+        assert first.get(token) is None
+    finally:
+        first.close()
+        second.close()
+
+
+def test_other_worker_activity_prevents_stale_cache_expiry(tmp_path):
+    clock = Clock()
+    url = f"sqlite:///{tmp_path / 'atlas.db'}"
+    first = SessionStore(database_url=url, ttl_seconds=60, clock=clock)
+    second = SessionStore(database_url=url, ttl_seconds=60, clock=clock)
+    try:
+        token = first.create().token
+        clock.t += 50
+        assert second.get(token) is not None
+        clock.t += 20
+        assert first.get(token) is not None
+    finally:
+        first.close()
+        second.close()

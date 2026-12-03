@@ -2,13 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiAtlasProvider } from "./api";
 
 afterEach(() => {
-  window.sessionStorage.clear();
+  window.localStorage.clear();
   vi.unstubAllGlobals();
 });
 
 describe("Atlas cancellation API", () => {
   it("reads cancellation terms without consent", async () => {
-    window.sessionStorage.setItem("atlas.session", "test-session");
+    window.localStorage.setItem("atlas.session", "test-session");
 
     const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
       new Response(JSON.stringify({
@@ -42,7 +42,7 @@ describe("Atlas cancellation API", () => {
   });
 
   it("binds explicit consent to the transaction and preserves pending", async () => {
-    window.sessionStorage.setItem("atlas.session", "test-session");
+    window.localStorage.setItem("atlas.session", "test-session");
 
     const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
       new Response(JSON.stringify({

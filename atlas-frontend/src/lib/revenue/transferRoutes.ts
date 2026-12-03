@@ -1,8 +1,18 @@
+import { getLanguage } from "@/lib/atlas/i18n";
+import russianCatalog from "./transferRoutes.ru.json";
 import catalog from "./transferRoutes.json";
 
 export const ATLAS_ORIGIN = "https://atlas.korsakovgroup.com";
 export type TransferRoute = (typeof catalog)[number];
 export const transferRoutes: readonly TransferRoute[] = catalog;
+
+/** Authored guide translation only. Slugs, coverage, links and route policy stay unchanged. */
+export function localizeTransferRoute(route: TransferRoute): TransferRoute {
+  if (getLanguage() !== "ru") return route;
+  const copy = (russianCatalog as Record<string, Partial<TransferRoute>>)[route.slug];
+  return copy ? { ...route, ...copy, slug: route.slug, related: route.related, indexable: route.indexable } : route;
+}
+
 
 export function findTransferRoute(slug: string): TransferRoute | undefined {
   return transferRoutes.find((route) => route.slug === slug);
@@ -19,7 +29,7 @@ export function transferStructuredData(route: TransferRoute) {
     name: route.title,
     description: route.description,
     url: transferUrl(route),
-    inLanguage: "en",
+    inLanguage: getLanguage(),
     isPartOf: { "@type": "WebSite", name: "Korsakov Atlas", url: `${ATLAS_ORIGIN}/` },
   };
 }

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiAtlasProvider } from "./api";
 
 afterEach(() => {
-  window.sessionStorage.clear();
+  window.localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -37,7 +37,7 @@ const trip = {
 
 describe("Atlas change transaction truth", () => {
   it("preserves both booking states after HTTP 202", async () => {
-    window.sessionStorage.setItem("atlas.session", "test-session");
+    window.localStorage.setItem("atlas.session", "test-session");
 
     const fetchMock = vi.fn(
       async (_url: RequestInfo | URL, _init?: RequestInit) =>
@@ -83,7 +83,7 @@ describe("Atlas change transaction truth", () => {
   });
 
   it("restores the unresolved change from the trip API", async () => {
-    window.sessionStorage.setItem("atlas.session", "test-session");
+    window.localStorage.setItem("atlas.session", "test-session");
 
     vi.stubGlobal("fetch", vi.fn(
       async (_url: RequestInfo | URL, _init?: RequestInit) =>
@@ -100,7 +100,7 @@ describe("Atlas change transaction truth", () => {
   });
 
   it("honours fail-closed response when trip change is absent", async () => {
-    window.sessionStorage.setItem("atlas.session", "test-session");
+    window.localStorage.setItem("atlas.session", "test-session");
 
     vi.stubGlobal("fetch", vi.fn(
       async (_url: RequestInfo | URL, _init?: RequestInit) =>

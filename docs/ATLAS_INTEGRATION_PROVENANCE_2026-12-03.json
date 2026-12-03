@@ -1,0 +1,24 @@
+{
+  "base_commit": "be6753366df8fa12a6014dd31a6652ab1ce051e7",
+  "source_archive_sha256": "7d83bcf9e6eff754c648f31cd1979a700a5ea83111acc9e74d51dfb6a33c2745",
+  "source_verified_files": 795,
+  "native_archive_sha256": "01d74ccfd8c7141a9a2e30b90c31baee2fc96d39c595559592f2301a09d709be",
+  "native_verified_files": 46,
+  "russian_plan_commit": "69019e2eefca3a9ac65710efda2f1720d6e1a600",
+  "native_backend_route_declarations": [
+    "/demo/import",
+    "/demo/import/pdf",
+    "/demo/plan/arrival-time",
+    "/demo/plan/date",
+    "/demo/plan/mobility",
+    "/demo/plan/origin",
+    "/demo/plan/role",
+    "/demo/plan/route",
+    "/demo/plan/stay-intent",
+    "/demo/reset",
+    "/demo/trip"
+  ],
+  "working_server_deployed": false,
+  "play_store_updated": false,
+  "notes": "Original source hashes verified before applying RU plan and Android build fixes."
+}

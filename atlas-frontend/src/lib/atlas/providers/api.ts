@@ -1,3 +1,5 @@
+import { getLanguage, t as translate } from "../i18n";
+import { session, rememberTrip, savedTrip, sessionNeedsRefresh, acknowledgeSession } from "../storage";
 import type {
   ConfirmedTransport,
   MobilityComparison,
@@ -9,7 +11,7 @@ import type {
   TransportChange,
 } from "../domain";
 // ApiAtlasProvider — talks to the existing Atlas HTTP API:
-//   GET /demo/sample · POST /demo/import · GET /demo/trip/{session} · POST /demo/reset
+//   GET /demo/sample · POST /demo/import · GET /demo/trip (Bearer) · POST /demo/reset
 // It only renames and normalizes fields into view models. It never decides fit, proof,
 // free time, statuses or conflicts — those come from Python Atlas as-is.
 import type {
@@ -20,7 +22,7 @@ import type {
 
 /** "" = same origin (the Atlas service serves this frontend). Override with VITE_ATLAS_API_BASE. */
 const BASE = ((import.meta.env["VITE_ATLAS_API_BASE"] as string | undefined) ?? "").replace(/\/$/, "");
-const SESSION_KEY = "atlas.session";
+
 
 /** Browser time zone is display context only. Python Atlas still owns travel facts. */
 const clientTimezone = () => {
@@ -29,12 +31,8 @@ const clientTimezone = () => {
   return typeof tz === "string" && tz ? tz : undefined;
 };
 
-// ---- session (sessionStorage only; never URL, UI, analytics or logs) -----------
-const session = {
-  get: () => (typeof window === "undefined" ? null : window.sessionStorage.getItem(SESSION_KEY)),
-  set: (s: unknown) => { if (typeof s === "string" && s) window.sessionStorage.setItem(SESSION_KEY, s); },
-  clear: () => { if (typeof window !== "undefined") window.sessionStorage.removeItem(SESSION_KEY); },
-};
+// The trip bearer token stays in localStorage and is sent only in a header/body.
+// It never enters browser navigation URLs, analytics, or request paths.
 
 class HttpError extends Error {
   constructor(
@@ -48,14 +46,25 @@ class HttpError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const requestToken = session.get();
+  if (init?.method && init.method !== "GET" && sessionNeedsRefresh()) {
+    throw new HttpError(409, translate("This trip changed in another window. Wait for it to reload."), "session_changed");
+  }
+  if (init?.method && init.method !== "GET" && typeof navigator !== "undefined" && navigator.onLine === false) {
+    throw new HttpError(0, translate("Reconnect to change your trip."));
+  }
   const res = await fetch(`${BASE}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      "X-Atlas-Language": getLanguage(),
       ...(init?.headers ?? {}),
     },
   });
 
+  if (path !== "/demo/reset" && session.get() !== requestToken) {
+    throw new HttpError(409, translate("Your trip changed. Refresh before trying again."), "session_changed");
+  }
   if (!res.ok) {
     let message = `Atlas HTTP ${res.status}`;
     let code: string | undefined;
@@ -80,10 +89,21 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       // Non-JSON error response: HTTP status remains authoritative.
     }
 
+    // Reading an error body also yields. The token may have changed since its
+    // headers arrived; an old denial must never clear a newer trip.
+    if (path !== "/demo/reset" && session.get() !== requestToken) {
+      throw new HttpError(409, translate("Your trip changed. Refresh before trying again."), "session_changed");
+    }
     throw new HttpError(res.status, message, code);
   }
 
-  return (await res.json()) as T;
+  const payload = (await res.json()) as T;
+  // A late response belongs to the session that initiated it. Do not attach it
+  // to a newer trip after deletion, another tab, or a concurrent import.
+  if (path !== "/demo/reset" && session.get() !== requestToken) {
+    throw new HttpError(409, translate("Your trip changed. Refresh before trying again."), "session_changed");
+  }
+  return payload;
 }
 
 // ---- API view-model (only what we read; everything optional) ---------------------
@@ -104,6 +124,8 @@ const KIND: Record<string, ItemKind> = {
   accommodation: "hotel", arrival: "hotel", check_in: "hotel", check_out: "hotel", activity: "activity",
 };
 const kindOf = (k: unknown): ItemKind => KIND[str(k) ?? ""] ?? "activity";
+const bookingStatus = (value: unknown): TripItem["status"] =>
+  value === "confirmed" || value === "cancelled" || value === "unknown" ? value : "listed";
 
 const ISSUE_KIND: Record<string, TripIssue["kind"]> = { missing_transfer: "missing_transport", impossible_connection: "may_not_fit" };
 
@@ -125,7 +147,7 @@ function mapItems(days: Obj[]): TripItem[] {
 function mapBookings(bookings: Obj[]): TripItem[] {
   return bookings.map((b, i) => ({
     id: `bk-${i}`, kind: kindOf(b["kind"]),
-    status: str(b["status"]) === "confirmed" ? "confirmed" : str(b["status"]) === "cancelled" ? "cancelled" : "listed",
+    status: bookingStatus(b["status"]),
     isBooking: true, day: "", city: "",
     title: str(b["title"]) ?? "", subtitle: str(b["when"]),
     provider: str(b["provider"]), reference: str(b["reference"]),
@@ -166,7 +188,7 @@ function mapWindow(a: Obj | undefined): FreeWindow | undefined {
     start, end,
     durationMinutes: num(w["minutes"]) ?? 0,
     from: { place: str(w["from"]) ?? "", noun: "start" },
-    to: { place: str(w["to"]) ?? "", noun: endsAt === "reservation" ? "reservation" : endsAt === "sleep" ? "end of day" : "next" },
+    to: { place: str(w["to"]) ?? "", noun: endsAt === "reservation" ? "reservation" : endsAt === "sleep" ? translate("end of day") : "next" },
     suggestions,
     headline: str(a["headline"]),
     day: str(a["day"]),
@@ -189,7 +211,7 @@ function stateOf(attention: Obj[], bookings: Obj[]): TripState {
 const hhmm = (v: unknown) => str(v)?.match(/T(\d{2}:\d{2})/)?.[1];
 const local = (v: unknown) => hhmm(obj(v)?.["local"]);
 const dateOf = (v: unknown) => str(obj(v)?.["local"])?.slice(0, 10);
-const plural = (n: number | undefined, w: string) => (n === undefined ? undefined : `${n} ${w}${n === 1 ? "" : "s"}`);
+const plural = (n: number | undefined, w: string) => (n === undefined ? undefined : getLanguage() === "ru" ? String(n) : `${n} ${w}${n === 1 ? "" : "s"}`);
 const join = (...xs: (string | undefined)[]) => xs.filter(Boolean).join(" · ") || undefined;
 const FIELD: Record<string, string> = { departs: "Departs", arrives: "Arrives" };
 
@@ -197,29 +219,29 @@ function factsOf(kind: string | undefined, d: Obj, rev: Obj | undefined): TripIt
   const o = obj(d["origin"]), t = obj(d["destination"]), pu = obj(d["pickup"]), dr = obj(d["dropoff"]);
   const ci = obj(d["check_in"]), co = obj(d["check_out"]);
   const cf = Array.isArray(rev?.["changed_fields"]) ? (rev!["changed_fields"] as unknown[]).map(str).filter(Boolean) : [];
-  const revision = num(rev?.["count"]) && num(rev?.["count"])! > 1 ? `Revision ${num(rev?.["current"])} of ${num(rev?.["count"])}${cf.length ? ` · changed ${cf.join(", ")}` : ""}` : undefined;
+  const revision = num(rev?.["count"]) && num(rev?.["count"])! > 1 ? translate("Revision {current} of {count}", { current: num(rev?.["current"]) ?? "", count: num(rev?.["count"])! }) + (cf.length ? translate(" · changed {fields}", { fields: cf.map((field) => getLanguage() === "ru" ? translate(FIELD[field!] ?? field!) : field).join(", ") }) : "") : undefined;
   const rows: [string, string | undefined][] =
     kind === "flight" ? [
-      ["Carrier", str(d["carrier"])], ["Flight", str(d["flight_number"])], ["Cabin", str(d["cabin"])],
-      ["Passengers", plural(num(d["passengers"]), "passenger")],
-      ["From", join(str(o?.["code"]), str(o?.["city"]), str(o?.["timezone"]))],
-      ["To", join(str(t?.["code"]), str(t?.["city"]), str(t?.["timezone"]))],
-      ["Departs", join(dateOf(d["departs"]), local(d["departs"]))], ["Arrives", join(dateOf(d["arrives"]), local(d["arrives"]))],
-      ["Duration", num(d["duration_minutes"]) !== undefined ? `${num(d["duration_minutes"])} min` : undefined],
-      ["Revision", revision],
+      [translate("Carrier"), str(d["carrier"])], [translate("Flight"), str(d["flight_number"])], [translate("Cabin"), str(d["cabin"])],
+      [translate("Passengers"), plural(num(d["passengers"]), "passenger")],
+      [translate("From"), join(str(o?.["code"]), str(o?.["city"]), str(o?.["timezone"]))],
+      [translate("To"), join(str(t?.["code"]), str(t?.["city"]), str(t?.["timezone"]))],
+      [translate("Departs"), join(dateOf(d["departs"]), local(d["departs"]))], [translate("Arrives"), join(dateOf(d["arrives"]), local(d["arrives"]))],
+      [translate("Duration"), num(d["duration_minutes"]) !== undefined ? `${num(d["duration_minutes"])} ${translate("min")}` : undefined],
+      [translate("Revision"), revision],
     ] : kind === "accommodation" ? [
-      ["Address", str(d["address"])], ["Locality", str(d["locality"])], ["Room", str(d["room"])],
-      ["Guests", plural(num(d["guests"]), "guest")],
-      ["Check-in", join(str(ci?.["date"]), str(ci?.["from"]) && `from ${str(ci?.["from"])}`)],
-      ["Check-out", join(str(co?.["date"]), str(co?.["until"]) && `until ${str(co?.["until"])}`)],
-      ["Nights", num(d["nights"])?.toString()], ["Revision", revision],
+      [translate("Address"), str(d["address"])], [translate("Locality"), str(d["locality"])], [translate("Room"), str(d["room"])],
+      [translate("Guests"), plural(num(d["guests"]), "guest")],
+      [translate("Check-in"), join(str(ci?.["date"]), str(ci?.["from"]) && translate("from {time}", { time: str(ci?.["from"])! }))],
+      [translate("Check-out"), join(str(co?.["date"]), str(co?.["until"]) && translate("until {time}", { time: str(co?.["until"])! }))],
+      [translate("Nights"), num(d["nights"])?.toString()], [translate("Revision"), revision],
     ] : kind === "transfer" ? [
-      ["Pickup", join(str(pu?.["place"]), str(pu?.["locality"]))], ["Pickup time", local(d["pickup_at"])],
-      ["Drop-off", join(str(dr?.["place"]), str(dr?.["locality"]))], ["Drop-off time", local(d["dropoff_at"])],
-      ["Passengers", plural(num(d["passengers"]), "passenger")], ["Revision", revision],
+      [translate("Pickup"), join(str(pu?.["place"]), str(pu?.["locality"]))], [translate("Pickup time"), local(d["pickup_at"])],
+      [translate("Drop-off"), join(str(dr?.["place"]), str(dr?.["locality"]))], [translate("Drop-off time"), local(d["dropoff_at"])],
+      [translate("Passengers"), plural(num(d["passengers"]), "passenger")], [translate("Revision"), revision],
     ] : kind === "restaurant" ? [
-      ["Venue", str(d["venue"])], ["Address", str(d["address"])], ["Locality", str(d["locality"])],
-      ["Party", num(d["party"])?.toString()], ["Starts", join(dateOf(d["starts"]), local(d["starts"]))], ["Revision", revision],
+      [translate("Venue"), str(d["venue"])], [translate("Address"), str(d["address"])], [translate("Locality"), str(d["locality"])],
+      [translate("Party"), num(d["party"])?.toString()], [translate("Starts"), join(dateOf(d["starts"]), local(d["starts"]))], [translate("Revision"), revision],
     ] : [];
   return rows.filter((r): r is [string, string] => !!r[1]).map(([label, value]) => ({ label, value }));
 }
@@ -248,23 +270,31 @@ function mapItemsV2(items: Obj[], bookings: Obj[], disruption: Obj | undefined):
         isBooking: false,
         day: when ?? "",
         city: place ?? "",
-        title: event ?? "Stated plan",
+        title: event ?? translate("Stated plan"),
         subtitle: when ?? (origin ? `From ${origin}` : undefined),
         facts: [
-          ["Event", event],
-          ["From", origin],
-          ["Place", place],
-          ["Date", date],
-          ["Timing", timing],
-          ["Duration", duration],
-          ["Note", note],
-          ["Status", "Stated"],
+          [translate("Event"), event],
+          [translate("From"), origin],
+          [translate("Place"), place],
+          [translate("Date"), date],
+          [translate("Timing"), timing],
+          [translate("Duration"), duration],
+          [translate("Note"), note],
+          [translate("Status"), translate("Stated")],
         ]
           .filter((x): x is [string, string] => !!x[1])
           .map(([label, value]) => ({ label, value })),
       } satisfies TripItem & { key?: string | undefined };
     }
-    const b = bookings.find((x) => str(x["reference"]) && x["reference"] === it["reference"]);
+    // A single reservation code can contain several flights. The backend's
+    // canonical item key pairs each title/time with that segment's facts.
+    const keyed = str(it["key"]) ? bookings.find((x) => x["key"] === it["key"]) : undefined;
+    // Older responses lack keys. Only a unique matching row is safe to reuse;
+    // neither array order nor a shared PNR identifies a particular segment.
+    const legacy = keyed ? [] : bookings.filter((x) => !str(x["key"]) &&
+      str(x["reference"]) && x["reference"] === it["reference"] &&
+      x["kind"] === k && str(x["provider"]) === str(it["provider"]));
+    const b = keyed ?? (legacy.length === 1 ? legacy[0] : undefined);
     const [start, end] =
       k === "flight" ? [local(d["departs"]), local(d["arrives"])]
       : k === "transfer" ? [local(d["pickup_at"]), local(d["dropoff_at"])]
@@ -275,12 +305,11 @@ function mapItemsV2(items: Obj[], bookings: Obj[], disruption: Obj | undefined):
       ? (cause["changed_fields"] as unknown[]).map(str).filter((f): f is string => !!f)
           .map((f) => ({ field: FIELD[f] ?? f, from: hhmm(prev?.[f]) ?? "", to: hhmm(cur?.[f]) ?? "" })).filter((c) => c.from && c.to)
       : undefined;
-    const status = str(it["status"]);
     return {
       id: `bk-${i}`, key: str(it["key"]), kind: kindOf(k),
-      status: status === "confirmed" ? "confirmed" : status === "cancelled" ? "cancelled" : "listed",
+      status: bookingStatus(it["status"]),
       isBooking: true, day: "", city: str(d["locality"]) ?? "",
-      title: str(b?.["title"]) ?? str(d["venue"]) ?? str(it["provider"]) ?? "",
+      title: str(b?.["title"]) ?? str(d["flight_number"]) ?? str(d["venue"]) ?? str(it["provider"]) ?? "",
       subtitle: str(b?.["when"]), start, end,
       provider: str(it["provider"]), reference: str(it["reference"]),
       facts: factsOf(k, d, obj(it["revision"])),
@@ -323,11 +352,11 @@ function mapHeld(disruption: Obj | undefined): FreeWindow[] | undefined {
     const sa = obj(w["start_anchor"]), ea = obj(w["end_anchor"]);
     return {
       id: `held-${i}-${str(w["start"]) ?? ""}`, status: "on_hold" as const,
-      holdReason: HOLD_REASON[str(w["reason"]) ?? ""],
+      holdReason: HOLD_REASON[str(w["reason"]) ?? ""] ? translate(HOLD_REASON[str(w["reason"]) ?? ""]!) : undefined,
       start: hhmm(w["start"]) ?? "", end: hhmm(w["end"]) ?? "",
       durationMinutes: num(w["minutes"]) ?? 0,
       from: { place: str(sa?.["place"]) ?? "", noun: ANCHOR_NOUN[str(sa?.["role"]) ?? ""] ?? "start" },
-      to: { place: str(ea?.["place"]) ?? "", noun: ANCHOR_NOUN[str(ea?.["role"]) ?? ""] ?? "next booking" },
+      to: { place: str(ea?.["place"]) ?? "", noun: ANCHOR_NOUN[str(ea?.["role"]) ?? ""] ?? translate("next booking") },
       suggestions: [],
     };
   });
@@ -655,7 +684,7 @@ export function mapTrip(raw: unknown): AtlasState {
       clock: str(now?.["clock"]) === "demo" ? "frozen_demo" : "live",
     },
     trip: {
-      id: "session", title: route[route.length - 1] ?? planPlaces[0] ?? "Your trip",
+      id: "session", title: route[route.length - 1] ?? planPlaces[0] ?? translate("Your trip"),
       dates: str(t["dates"]) ?? planDates[0] ?? "", route: displayRoute,
       items: [...v2Plans, ...mapItems(days)], issues: mapIssues(attention), planningNeeds, routePlan, freeWindow: mapWindow(obj(t["activities"])),
       places: [],
@@ -677,16 +706,16 @@ export function mapTrip(raw: unknown): AtlasState {
 
 const empty = (s: "none" | "ended"): AtlasState => ({
   state: { kind: "NO_PLAN" }, context: { day: "", clock: "live" }, session: s,
-  trip: { id: "none", title: "No trip yet", dates: "", route: [], items: [], issues: [], places: [] },
+  trip: { id: "none", title: translate("No trip yet"), dates: "", route: [], items: [], issues: [], places: [] },
 });
 
 function mapUnderstood(u: unknown): ImportedBooking[] {
   return arr(Array.isArray(u) ? u : [u]).filter((b) => b["outcome"] !== "unreadable").map((b) => ({
     kind: kindOf(b["kind"]),
     title: str(b["title"]),
-    outcome: b["outcome"] === "updated" ? "updated" : b["outcome"] === "new" ? "new" : undefined,
+    outcome: b["outcome"] === "updated" ? "updated" : b["outcome"] === "new" ? "new" : b["outcome"] === "already_known" ? "already_known" : undefined,
     isBooking: str(b["kind"]) !== "plan",
-    facts: ([["Provider", b["provider"]], ["Place", b["route"]], ["When", b["when"]], ["Status", b["status"]]] as const)
+    facts: ([[translate("Provider"), b["provider"]], [translate("Place"), b["route"]], [translate("When"), b["when"]], [translate("Status"), b["status"]]] as const)
       .map(([label, v]) => ({ label, value: str(v) }))
       .filter((f): f is { label: "Provider" | "Place" | "When" | "Status"; value: string } => !!f.value),
     changes: Array.isArray(b["changes"]) ? (b["changes"] as unknown[]).map(str).filter((x): x is string => !!x) : undefined,
@@ -698,15 +727,16 @@ function toResult(data: Obj): ImportResult {
   const unreadable = obj(u)?.["outcome"] === "unreadable";
   if (unreadable || !data["trip"]) {
     const o = obj(u);
-    return { ok: false, reason: "unsupported", message: str(o?.["message"]) ?? "Atlas can’t read this booking format yet.", detail: str(o?.["detail"]) ?? "No trip data was changed." };
+    return { ok: false, reason: "unsupported", message: str(o?.["message"]) ?? translate("Atlas can’t read this booking format yet."), detail: str(o?.["detail"]) ?? translate("No trip data was changed.") };
   }
   session.set(data["session"]);
-  return { ok: true, bookings: mapUnderstood(u), state: mapTrip(data["trip"]) };
+  return { ok: true, bookings: mapUnderstood(u), state: rememberTrip(mapTrip(data["trip"])) };
 }
 
 const failed = (e: unknown): ImportResult => {
-  if (e instanceof HttpError && e.status === 404) { session.clear(); return { ok: false, reason: "ended", message: "This Atlas session has ended." }; }
-  return { ok: false, reason: "unreachable", message: "Atlas couldn’t reach the service right now.", detail: "No trip data was changed." };
+  if (e instanceof HttpError && [400, 413, 415, 422].includes(e.status)) return { ok: false, reason: "unsupported", message: e.message, detail: translate("No trip data was changed.") };
+  if (e instanceof HttpError && e.status === 404) { session.clear(); return { ok: false, reason: "ended", message: translate("This Atlas session has ended.") }; }
+  return { ok: false, reason: "unreachable", message: translate("Atlas couldn’t reach the service right now."), detail: translate("The result is unconfirmed. Reconnect and refresh before trying again.") };
 };
 
 export const ApiAtlasProvider: AtlasProvider = {
@@ -714,18 +744,27 @@ export const ApiAtlasProvider: AtlasProvider = {
   live: true,
   async getState() {
     const s = session.get();
-    if (!s) return empty("none");
+    if (!s) { acknowledgeSession(null); return empty("none"); }
     try {
-      const data = await request<Obj>(`/demo/trip/${encodeURIComponent(s)}`);
-      return mapTrip(data["trip"]);
+      const data = await request<Obj>("/demo/trip", { headers: { Authorization: `Bearer ${s}` } });
+      return rememberTrip(mapTrip(data["trip"]), s);
     } catch (e) {
-      if (e instanceof HttpError && e.status === 404) { session.clear(); return empty("ended"); }
+      if (e instanceof HttpError && [401, 403, 404].includes(e.status)) { if (session.get() === s) session.clear(); return empty("ended"); }
+      const cached = savedTrip(s);
+      if (cached && session.get() === s && !(e instanceof HttpError)) return cached;
       throw e;
     }
   },
   async importBooking(input) {
     try {
       const tz = clientTimezone();
+      if ("file" in input) {
+        const token = session.get();
+        return toResult(await request<Obj>("/demo/import/pdf", {
+          method: "POST", body: input.file,
+          headers: { "Content-Type": "application/pdf", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(tz ? { "X-Atlas-Timezone": tz } : {}) },
+        }));
+      }
       const body = { ...input, ...(session.get() ? { session: session.get() } : {}), ...(tz ? { client_timezone: tz } : {}) };
       return toResult(await request<Obj>("/demo/import", { method: "POST", body: JSON.stringify(body) }));
     } catch (e) { return failed(e); }
@@ -754,7 +793,7 @@ export const ApiAtlasProvider: AtlasProvider = {
       });
 
       session.set(data["session"]);
-      return mapTrip(data["trip"]);
+      return rememberTrip(mapTrip(data["trip"]));
     } catch (e) {
       if (e instanceof HttpError && e.status === 404) {
         session.clear();
@@ -779,7 +818,7 @@ export const ApiAtlasProvider: AtlasProvider = {
     });
 
     session.set(data["session"]);
-    return mapTrip(data["trip"]);
+    return rememberTrip(mapTrip(data["trip"]));
   },
 
   async answerStayIntent(planKey: string, value: boolean) {
@@ -796,7 +835,7 @@ export const ApiAtlasProvider: AtlasProvider = {
     });
 
     session.set(data["session"]);
-    return mapTrip(data["trip"]);
+    return rememberTrip(mapTrip(data["trip"]));
   },
 
   async answerOrigin(planKey: string, origin: string) {
@@ -813,7 +852,7 @@ export const ApiAtlasProvider: AtlasProvider = {
     });
 
     session.set(data["session"]);
-    return mapTrip(data["trip"]);
+    return rememberTrip(mapTrip(data["trip"]));
   },
 
   async answerArrivalTime(
@@ -835,7 +874,7 @@ export const ApiAtlasProvider: AtlasProvider = {
       });
 
       session.set(data["session"]);
-      return mapTrip(data["trip"]);
+      return rememberTrip(mapTrip(data["trip"]));
     } catch (e) {
       if (e instanceof HttpError && e.status === 404) {
         session.clear();
@@ -864,14 +903,14 @@ export const ApiAtlasProvider: AtlasProvider = {
     });
 
     session.set(data["session"]);
-    return mapTrip(data["trip"]);
+    return rememberTrip(mapTrip(data["trip"]));
   },
 
   async compareMobility(planKey: string) {
     const current = session.get();
 
     if (!current) {
-      throw new Error("Atlas session has ended.");
+      throw new Error(translate("Atlas session has ended."));
     }
 
     const data = await request<Obj>("/demo/plan/mobility", {
@@ -914,7 +953,7 @@ export const ApiAtlasProvider: AtlasProvider = {
     const current = session.get();
 
     if (!current) {
-      throw new Error("Atlas session has ended.");
+      throw new Error(translate("Atlas session has ended."));
     }
 
     const data = await request<Obj>("/demo/plan/transfer-quote", {
@@ -934,7 +973,7 @@ export const ApiAtlasProvider: AtlasProvider = {
     const current = session.get();
 
     if (!current) {
-      throw new Error("Atlas session has ended.");
+      throw new Error(translate("Atlas session has ended."));
     }
 
     const data = await request<Obj>(
@@ -959,7 +998,7 @@ export const ApiAtlasProvider: AtlasProvider = {
     const current = session.get();
 
     if (!current) {
-      throw new Error("Atlas session has ended.");
+      throw new Error(translate("Atlas session has ended."));
     }
 
     const data = await request<Obj>(
@@ -983,7 +1022,7 @@ export const ApiAtlasProvider: AtlasProvider = {
 
     return {
       transaction,
-      state: mapTrip(data["trip"]),
+      state: rememberTrip(mapTrip(data["trip"])),
       pending:
         transaction.status !== "cancelled"
         || data["reason"] === "cancellation_pending",
@@ -997,7 +1036,7 @@ export const ApiAtlasProvider: AtlasProvider = {
     const current = session.get();
 
     if (!current) {
-      throw new Error("Atlas session has ended.");
+      throw new Error(translate("Atlas session has ended."));
     }
 
     const data = await request<Obj>(
@@ -1015,7 +1054,7 @@ export const ApiAtlasProvider: AtlasProvider = {
 
     session.set(data["session"]);
 
-    const state = mapTrip(data["trip"]);
+    const state = rememberTrip(mapTrip(data["trip"]));
 
     // The endpoint can return an explicit fail-closed change
     // result even if a trip projection is unavailable.
@@ -1051,7 +1090,7 @@ export const ApiAtlasProvider: AtlasProvider = {
       });
 
       session.set(data["session"]);
-      return mapTrip(data["trip"]);
+      return rememberTrip(mapTrip(data["trip"]));
     } catch (e) {
       if (e instanceof HttpError && e.status === 404) {
         session.clear();
@@ -1064,7 +1103,21 @@ export const ApiAtlasProvider: AtlasProvider = {
 
   async reset() {
     const s = session.get();
-    session.clear();
-    if (s) await request("/demo/reset", { method: "POST", body: JSON.stringify({ session: s }) }).catch(() => undefined);
+    if (!s) return;
+
+    try {
+      const result = await request<{ ok?: unknown } | null>("/demo/reset", {
+        method: "POST",
+        body: JSON.stringify({ session: s }),
+      });
+      if (result?.ok !== true) throw new Error("Reset was not confirmed.");
+    } catch {
+      // A lost response does not establish whether the server reset happened.
+      // Keep the token so an idempotent retry can confirm the outcome.
+      throw new Error(translate("Atlas could not confirm the reset. Please try again before closing this page."));
+    }
+
+    // An in-flight reset must not discard a newer session created meanwhile.
+    if (session.get() === s) session.clear();
   },
 };

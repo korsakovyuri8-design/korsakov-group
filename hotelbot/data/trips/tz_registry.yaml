@@ -1,26 +1,370 @@
-# Iteration 7, slice 1 - place -> IANA time zone, explicitly versioned (D-079).
-# Hand-curated for the fixture set only: OurAirports' airports.csv carries
-# coordinates but no time-zone column, so a full airport snapshot needs a
-# coordinate -> IANA resolver (a later, separate step). A code not listed
-# here has an UNKNOWN zone - never guessed, never the user's device zone.
-version: "2026-10-16.2"
+# Place -> IANA time zone, explicitly versioned (D-079).
+# 2026-11-21: extended from the fixture set to the airports and countries real tickets name
+# (Europe, the CIS, the Gulf, the main long-haul hubs). Still hand-curated and still a
+# whitelist: a code not listed here has an UNKNOWN zone - never guessed, never the user's
+# device zone. Kazakhstan is one zone (UTC+5) since 2024-03-01; the server's tzdata must be
+# 2024a or newer for those airports.
+version: "2026-11-21.1"
 airports:            # IATA -> IANA
+  TAS: Asia/Tashkent
+  NMA: Asia/Tashkent
+  FEG: Asia/Tashkent
+  AZN: Asia/Tashkent
+  SKD: Asia/Samarkand
+  BHK: Asia/Samarkand
+  NVI: Asia/Samarkand
+  UGC: Asia/Samarkand
+  NCU: Asia/Samarkand
+  KSQ: Asia/Samarkand
+  TMJ: Asia/Samarkand
+  ALA: Asia/Almaty
+  NQZ: Asia/Almaty
+  CIT: Asia/Almaty
+  KGF: Asia/Almaty
+  SCO: Asia/Aqtau
+  GUW: Asia/Atyrau
+  AKX: Asia/Aqtobe
+  FRU: Asia/Bishkek
+  OSS: Asia/Bishkek
+  DYU: Asia/Dushanbe
+  LBD: Asia/Dushanbe
+  ASB: Asia/Ashgabat
+  GYD: Asia/Baku
+  TBS: Asia/Tbilisi
+  KUT: Asia/Tbilisi
+  BUS: Asia/Tbilisi
+  EVN: Asia/Yerevan
+  IST: Europe/Istanbul
+  SAW: Europe/Istanbul
+  AYT: Europe/Istanbul
+  ESB: Europe/Istanbul
+  ADB: Europe/Istanbul
+  DLM: Europe/Istanbul
+  BJV: Europe/Istanbul
+  TZX: Europe/Istanbul
+  DXB: Asia/Dubai
+  DWC: Asia/Dubai
+  AUH: Asia/Dubai
+  SHJ: Asia/Dubai
+  DOH: Asia/Qatar
+  JED: Asia/Riyadh
+  RUH: Asia/Riyadh
+  MED: Asia/Riyadh
+  DMM: Asia/Riyadh
+  BAH: Asia/Bahrain
+  KWI: Asia/Kuwait
+  MCT: Asia/Muscat
+  TLV: Asia/Jerusalem
+  AMM: Asia/Amman
+  BEY: Asia/Beirut
+  CAI: Africa/Cairo
+  HRG: Africa/Cairo
+  SSH: Africa/Cairo
+  IKA: Asia/Tehran
+  SVO: Europe/Moscow
+  DME: Europe/Moscow
+  VKO: Europe/Moscow
+  ZIA: Europe/Moscow
+  LED: Europe/Moscow
+  AER: Europe/Moscow
+  KRR: Europe/Moscow
+  MRV: Europe/Moscow
+  KZN: Europe/Moscow
+  GOJ: Europe/Moscow
+  ROV: Europe/Moscow
+  KGD: Europe/Kaliningrad
+  KUF: Europe/Samara
+  SVX: Asia/Yekaterinburg
+  UFA: Asia/Yekaterinburg
+  CEK: Asia/Yekaterinburg
+  TJM: Asia/Yekaterinburg
+  PEE: Asia/Yekaterinburg
+  OMS: Asia/Omsk
+  OVB: Asia/Novosibirsk
+  KJA: Asia/Krasnoyarsk
+  IKT: Asia/Irkutsk
+  VVO: Asia/Vladivostok
+  MSQ: Europe/Minsk
   LGW: Europe/London
   LHR: Europe/London
+  STN: Europe/London
+  LTN: Europe/London
+  LCY: Europe/London
+  MAN: Europe/London
+  EDI: Europe/London
+  DUB: Europe/Dublin
+  CDG: Europe/Paris
+  ORY: Europe/Paris
+  NCE: Europe/Paris
+  LYS: Europe/Paris
+  MRS: Europe/Paris
+  AMS: Europe/Amsterdam
+  BRU: Europe/Brussels
+  FRA: Europe/Berlin
+  MUC: Europe/Berlin
+  BER: Europe/Berlin
+  DUS: Europe/Berlin
+  HAM: Europe/Berlin
+  STR: Europe/Berlin
+  CGN: Europe/Berlin
+  ZRH: Europe/Zurich
+  GVA: Europe/Zurich
+  BSL: Europe/Zurich
+  VIE: Europe/Vienna
+  PRG: Europe/Prague
+  BUD: Europe/Budapest
+  WAW: Europe/Warsaw
+  KRK: Europe/Warsaw
+  FCO: Europe/Rome
+  MXP: Europe/Rome
+  LIN: Europe/Rome
+  BGY: Europe/Rome
+  VCE: Europe/Rome
+  NAP: Europe/Rome
+  BLQ: Europe/Rome
+  MAD: Europe/Madrid
+  BCN: Europe/Madrid
+  AGP: Europe/Madrid
+  PMI: Europe/Madrid
+  VLC: Europe/Madrid
+  LIS: Europe/Lisbon
+  OPO: Europe/Lisbon
+  ATH: Europe/Athens
+  SKG: Europe/Athens
+  HER: Europe/Athens
+  LCA: Asia/Nicosia
+  PFO: Asia/Nicosia
+  SOF: Europe/Sofia
+  OTP: Europe/Bucharest
+  BEG: Europe/Belgrade
+  PRN: Europe/Belgrade
   TGD: Europe/Podgorica
   TIV: Europe/Podgorica
   DBV: Europe/Zagreb
-  FCO: Europe/Rome
+  ZAG: Europe/Zagreb
+  SPU: Europe/Zagreb
+  LJU: Europe/Ljubljana
+  SJJ: Europe/Sarajevo
+  SKP: Europe/Skopje
+  TIA: Europe/Tirane
+  KIV: Europe/Chisinau
+  RMO: Europe/Chisinau
+  CPH: Europe/Copenhagen
+  ARN: Europe/Stockholm
+  OSL: Europe/Oslo
+  HEL: Europe/Helsinki
+  RIX: Europe/Riga
+  VNO: Europe/Vilnius
+  TLL: Europe/Tallinn
+  MLA: Europe/Malta
+  KEF: Atlantic/Reykjavik
+  DEL: Asia/Kolkata
+  BOM: Asia/Kolkata
+  BLR: Asia/Kolkata
+  MAA: Asia/Kolkata
+  HYD: Asia/Kolkata
+  CCU: Asia/Kolkata
+  ISB: Asia/Karachi
+  KHI: Asia/Karachi
+  LHE: Asia/Karachi
+  KBL: Asia/Kabul
+  DAC: Asia/Dhaka
+  CMB: Asia/Colombo
+  MLE: Indian/Maldives
+  KTM: Asia/Kathmandu
+  BKK: Asia/Bangkok
+  DMK: Asia/Bangkok
+  HKT: Asia/Bangkok
+  SIN: Asia/Singapore
+  KUL: Asia/Kuala_Lumpur
+  CGK: Asia/Jakarta
+  DPS: Asia/Makassar
+  MNL: Asia/Manila
+  SGN: Asia/Ho_Chi_Minh
+  HAN: Asia/Ho_Chi_Minh
+  HKG: Asia/Hong_Kong
+  PEK: Asia/Shanghai
+  PKX: Asia/Shanghai
+  PVG: Asia/Shanghai
+  SHA: Asia/Shanghai
+  CAN: Asia/Shanghai
+  SZX: Asia/Shanghai
+  CTU: Asia/Shanghai
+  TFU: Asia/Shanghai
+  XIY: Asia/Shanghai
+  URC: Asia/Shanghai
+  TPE: Asia/Taipei
+  ICN: Asia/Seoul
+  GMP: Asia/Seoul
+  NRT: Asia/Tokyo
+  HND: Asia/Tokyo
+  KIX: Asia/Tokyo
+  UBN: Asia/Ulaanbaatar
+  JFK: America/New_York
+  EWR: America/New_York
+  LGA: America/New_York
+  BOS: America/New_York
+  IAD: America/New_York
+  DCA: America/New_York
+  MIA: America/New_York
+  ATL: America/New_York
+  MCO: America/New_York
+  ORD: America/Chicago
+  DFW: America/Chicago
+  IAH: America/Chicago
+  DEN: America/Denver
+  LAX: America/Los_Angeles
+  SFO: America/Los_Angeles
+  SEA: America/Los_Angeles
+  LAS: America/Los_Angeles
+  YYZ: America/Toronto
+  YUL: America/Toronto
+  YVR: America/Vancouver
+  MEX: America/Mexico_City
+  GRU: America/Sao_Paulo
+  EZE: America/Argentina/Buenos_Aires
+  SYD: Australia/Sydney
+  MEL: Australia/Melbourne
+  AKL: Pacific/Auckland
+  JNB: Africa/Johannesburg
+  NBO: Africa/Nairobi
+  ADD: Africa/Addis_Ababa
+  CMN: Africa/Casablanca
+  TUN: Africa/Tunis
+  ALG: Africa/Algiers
+  LOS: Africa/Lagos
 stations: {}
 ports: {}
-# Countries with exactly ONE zone (a proven mapping, not a guess): an address
-# that names the country fixes the zone. Multi-zone countries never appear here.
+# Countries with exactly ONE time (a proven mapping, not a guess): an address that names the
+# country fixes the zone. Countries with several zones never appear here. Names are matched
+# as written at the end of an address, so common English and Russian spellings are listed.
 countries:
   Montenegro: Europe/Podgorica
+  "Черногория": Europe/Podgorica
   Croatia: Europe/Zagreb
+  "Хорватия": Europe/Zagreb
   United Kingdom: Europe/London
+  "Великобритания": Europe/London
+  Uzbekistan: Asia/Tashkent
+  "Узбекистан": Asia/Tashkent
+  "O'zbekiston": Asia/Tashkent
+  Turkey: Europe/Istanbul
+  "Türkiye": Europe/Istanbul
+  "Турция": Europe/Istanbul
+  Georgia: Asia/Tbilisi
+  "Грузия": Asia/Tbilisi
+  Armenia: Asia/Yerevan
+  "Армения": Asia/Yerevan
+  Azerbaijan: Asia/Baku
+  "Азербайджан": Asia/Baku
+  Kyrgyzstan: Asia/Bishkek
+  "Кыргызстан": Asia/Bishkek
+  "Киргизия": Asia/Bishkek
+  Tajikistan: Asia/Dushanbe
+  "Таджикистан": Asia/Dushanbe
+  Turkmenistan: Asia/Ashgabat
+  "Туркменистан": Asia/Ashgabat
+  Kazakhstan: Asia/Almaty
+  "Казахстан": Asia/Almaty
+  United Arab Emirates: Asia/Dubai
+  UAE: Asia/Dubai
+  "ОАЭ": Asia/Dubai
+  Qatar: Asia/Qatar
+  "Катар": Asia/Qatar
+  Serbia: Europe/Belgrade
+  "Сербия": Europe/Belgrade
+  Albania: Europe/Tirane
+  "Албания": Europe/Tirane
+  Bosnia and Herzegovina: Europe/Sarajevo
+  "Босния и Герцеговина": Europe/Sarajevo
+  North Macedonia: Europe/Skopje
+  "Северная Македония": Europe/Skopje
+  Slovenia: Europe/Ljubljana
+  "Словения": Europe/Ljubljana
+  Italy: Europe/Rome
+  "Италия": Europe/Rome
+  Germany: Europe/Berlin
+  "Германия": Europe/Berlin
+  Austria: Europe/Vienna
+  "Австрия": Europe/Vienna
+  Switzerland: Europe/Zurich
+  "Швейцария": Europe/Zurich
+  Greece: Europe/Athens
+  "Греция": Europe/Athens
+  Bulgaria: Europe/Sofia
+  "Болгария": Europe/Sofia
+  Romania: Europe/Bucharest
+  "Румыния": Europe/Bucharest
+  Hungary: Europe/Budapest
+  "Венгрия": Europe/Budapest
+  Czechia: Europe/Prague
+  Czech Republic: Europe/Prague
+  "Чехия": Europe/Prague
+  Poland: Europe/Warsaw
+  "Польша": Europe/Warsaw
+  Netherlands: Europe/Amsterdam
+  "Нидерланды": Europe/Amsterdam
+  Belgium: Europe/Brussels
+  "Бельгия": Europe/Brussels
+  Ireland: Europe/Dublin
+  "Ирландия": Europe/Dublin
+  Israel: Asia/Jerusalem
+  "Израиль": Asia/Jerusalem
+  Egypt: Africa/Cairo
+  "Египет": Africa/Cairo
+  Thailand: Asia/Bangkok
+  "Таиланд": Asia/Bangkok
+  Singapore: Asia/Singapore
+  "Сингапур": Asia/Singapore
+  Japan: Asia/Tokyo
+  "Япония": Asia/Tokyo
+  South Korea: Asia/Seoul
+  "Южная Корея": Asia/Seoul
+  India: Asia/Kolkata
+  "Индия": Asia/Kolkata
 cities:            # a city -> its zone and airports (statement matching, an airport's locality)
   Podgorica: {tz: Europe/Podgorica, airports: [TGD]}
-  London: {tz: Europe/London, airports: [LGW, LHR]}
+  London: {tz: Europe/London, airports: [LGW, LHR, STN, LTN, LCY]}
   Kotor: {tz: Europe/Podgorica, airports: []}
   Dubrovnik: {tz: Europe/Zagreb, airports: [DBV]}
+  Tivat: {tz: Europe/Podgorica, airports: [TIV]}
+  Tashkent: {tz: Asia/Tashkent, airports: [TAS]}
+  Samarkand: {tz: Asia/Samarkand, airports: [SKD]}
+  Bukhara: {tz: Asia/Samarkand, airports: [BHK]}
+  Urgench: {tz: Asia/Samarkand, airports: [UGC]}
+  Nukus: {tz: Asia/Samarkand, airports: [NCU]}
+  Fergana: {tz: Asia/Tashkent, airports: [FEG]}
+  Namangan: {tz: Asia/Tashkent, airports: [NMA]}
+  Istanbul: {tz: Europe/Istanbul, airports: [IST, SAW]}
+  Antalya: {tz: Europe/Istanbul, airports: [AYT]}
+  Dubai: {tz: Asia/Dubai, airports: [DXB, DWC]}
+  Abu Dhabi: {tz: Asia/Dubai, airports: [AUH]}
+  Doha: {tz: Asia/Qatar, airports: [DOH]}
+  Moscow: {tz: Europe/Moscow, airports: [SVO, DME, VKO, ZIA]}
+  Saint Petersburg: {tz: Europe/Moscow, airports: [LED]}
+  Almaty: {tz: Asia/Almaty, airports: [ALA]}
+  Astana: {tz: Asia/Almaty, airports: [NQZ]}
+  Bishkek: {tz: Asia/Bishkek, airports: [FRU]}
+  Dushanbe: {tz: Asia/Dushanbe, airports: [DYU]}
+  Baku: {tz: Asia/Baku, airports: [GYD]}
+  Tbilisi: {tz: Asia/Tbilisi, airports: [TBS]}
+  Yerevan: {tz: Asia/Yerevan, airports: [EVN]}
+  Belgrade: {tz: Europe/Belgrade, airports: [BEG]}
+  Frankfurt: {tz: Europe/Berlin, airports: [FRA]}
+  Munich: {tz: Europe/Berlin, airports: [MUC]}
+  Berlin: {tz: Europe/Berlin, airports: [BER]}
+  Paris: {tz: Europe/Paris, airports: [CDG, ORY]}
+  Amsterdam: {tz: Europe/Amsterdam, airports: [AMS]}
+  Vienna: {tz: Europe/Vienna, airports: [VIE]}
+  Zurich: {tz: Europe/Zurich, airports: [ZRH]}
+  Rome: {tz: Europe/Rome, airports: [FCO]}
+  Milan: {tz: Europe/Rome, airports: [MXP, LIN, BGY]}
+  Madrid: {tz: Europe/Madrid, airports: [MAD]}
+  Barcelona: {tz: Europe/Madrid, airports: [BCN]}
+  Athens: {tz: Europe/Athens, airports: [ATH]}
+  Riga: {tz: Europe/Riga, airports: [RIX]}
+  Delhi: {tz: Asia/Kolkata, airports: [DEL]}
+  Seoul: {tz: Asia/Seoul, airports: [ICN, GMP]}
+  Beijing: {tz: Asia/Shanghai, airports: [PEK, PKX]}
+  Tokyo: {tz: Asia/Tokyo, airports: [NRT, HND]}
+  New York: {tz: America/New_York, airports: [JFK, EWR, LGA]}

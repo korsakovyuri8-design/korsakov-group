@@ -1,3 +1,4 @@
+import { t } from "@/lib/atlas/i18n";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, CircleDashed, Clock, TriangleAlert } from "lucide-react";
@@ -28,7 +29,7 @@ export function IssueCard({ issue, defaultOpen = false }: { issue: TripIssue; de
         <div className="animate-grow px-4 pb-4 pl-11">
           {issue.why && (
             <div className="border-t border-border/70 pt-3 text-sm">
-              <p className="eyebrow">Why it matters</p>
+              <p className="eyebrow">{t("Why it matters")}</p>
               <p className="mt-1">{issue.why}</p>
             </div>
           )}

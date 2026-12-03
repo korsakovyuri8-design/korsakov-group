@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     # PostgreSQL in Docker Compose; SQLite is fine for local hacking and tests.
     database_url: str = "sqlite:///./hotelbot.db"
 
+    # Anonymous Atlas trips: idle expiry is a publisher retention choice.
+    # Keep the historical short lifetime for development; Atlas production
+    # startup requires this setting and DATABASE_URL to be explicitly set.
+    atlas_session_ttl_seconds: int = Field(default=45 * 60, ge=60)
+    atlas_max_sessions: int = Field(default=200, ge=1)
+
     # --- Property packs ----------------------------------------------------
     # Default property for channels that do not identify one. HOTELBOT_HOTEL_SLUG
     # is the Core v1 name and still works; HOTELBOT_PROPERTY_SLUG wins if set.

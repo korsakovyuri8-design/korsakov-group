@@ -9,13 +9,13 @@ import {
 import { ApiAtlasProvider } from "./api";
 
 afterEach(() => {
-  window.sessionStorage.clear();
+  window.localStorage.clear();
   vi.unstubAllGlobals();
 });
 
 describe("Atlas mobility API", () => {
   it("compares transport without requesting a quote", async () => {
-    window.sessionStorage.setItem(
+    window.localStorage.setItem(
       "atlas.session",
       "session-test",
     );
@@ -92,7 +92,7 @@ describe("Atlas mobility API", () => {
   });
 
   it("requests a quote without creating a booking", async () => {
-    window.sessionStorage.setItem(
+    window.localStorage.setItem(
       "atlas.session",
       "session-test",
     );
@@ -163,7 +163,7 @@ describe("Atlas mobility API", () => {
 
 describe("Atlas mobility confirmation", () => {
   it("sends explicit consent and returns provider transaction state", async () => {
-    window.sessionStorage.setItem(
+    window.localStorage.setItem(
       "atlas.session",
       "session-test",
     );

@@ -1,0 +1,26 @@
+[Unit]
+Description=Korsakov Atlas API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=atlas
+Group=atlas
+WorkingDirectory=/opt/atlas/hotelbot
+EnvironmentFile=/etc/atlas/atlas.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/atlas/hotelbot/.venv/bin/python -m uvicorn app.atlas_web.app:create_app --factory --host 127.0.0.1 --port 8091 --workers 1 --no-access-log --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+StateDirectory=atlas
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/atlas
+
+[Install]
+WantedBy=multi-user.target

@@ -10,14 +10,14 @@ import {
 import { ApiAtlasProvider } from "./api";
 
 beforeEach(() => {
-  window.sessionStorage.setItem(
+  window.localStorage.setItem(
     "atlas.session",
     "session-test",
   );
 });
 
 afterEach(() => {
-  window.sessionStorage.clear();
+  window.localStorage.clear();
   vi.unstubAllGlobals();
 });
 

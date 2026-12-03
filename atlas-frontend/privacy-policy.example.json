@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "publicationApproved": false,
+  "effectiveDate": "",
+  "inactivityTtlSeconds": null,
+  "hosting": { "provider": "", "country": "" },
+  "dataRetention": { "en": "", "ru": "" },
+  "backupRetention": { "en": "", "ru": "" },
+  "externalServicesReviewed": false,
+  "externalServices": [
+    {
+      "id": "osrm",
+      "name": "OSRM",
+      "description": {
+        "en": "When you request a road route, Atlas sends the start and destination coordinates to router.project-osrm.org to calculate a route estimate. The route request does not include your ticket text, booking reference, travel dates or Atlas access key.",
+        "ru": "Когда вы запрашиваете автомобильный маршрут, Atlas отправляет координаты начала и конца в router.project-osrm.org для расчёта маршрута. Этот запрос не содержит текста билета, номера бронирования, дат поездки или ключа доступа Atlas."
+      }
+    },
+    {
+      "id": "kiwitaxi",
+      "name": "Kiwitaxi",
+      "description": {
+        "en": "If you choose a Kiwitaxi link, your browser opens its website to view transfer offers. The link contains a fixed affiliate identifier and may contain a fixed route or campaign. Kiwitaxi receives the connection’s technical information and any information you enter on its website. Atlas does not append your trip access key, ticket text or booking dates to this link.",
+        "ru": "Если вы выбираете ссылку Kiwitaxi, браузер открывает его сайт с предложениями трансферов. Ссылка содержит фиксированный партнёрский идентификатор и может содержать фиксированный маршрут или кампанию. Kiwitaxi получает технические сведения соединения и данные, которые вы вводите на его сайте. Atlas не добавляет к этой ссылке ключ доступа к поездке, текст билета или даты бронирования."
+      }
+    }
+  ]
+}

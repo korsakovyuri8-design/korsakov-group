@@ -15,6 +15,7 @@ import { Route as DemoRouteImport } from './routes/demo'
 import { Route as DiscoverRouteImport } from './routes/discover'
 import { Route as ImportRouteImport } from './routes/import'
 import { Route as MapRouteImport } from './routes/map'
+import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as TripRouteImport } from './routes/trip'
 import { Route as BookingIdRouteImport } from './routes/booking.$id'
@@ -50,6 +51,11 @@ const MapRoute = MapRouteImport.update({
   path: '/map',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProfileRoute = ProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
@@ -78,6 +84,7 @@ export interface FileRoutesByFullPath {
   '/discover': typeof DiscoverRoute
   '/import': typeof ImportRoute
   '/map': typeof MapRoute
+  '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
   '/trip': typeof TripRoute
   '/booking/$id': typeof BookingIdRoute
@@ -90,6 +97,7 @@ export interface FileRoutesByTo {
   '/discover': typeof DiscoverRoute
   '/import': typeof ImportRoute
   '/map': typeof MapRoute
+  '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
   '/trip': typeof TripRoute
   '/booking/$id': typeof BookingIdRoute
@@ -103,6 +111,7 @@ export interface FileRoutesById {
   '/discover': typeof DiscoverRoute
   '/import': typeof ImportRoute
   '/map': typeof MapRoute
+  '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
   '/trip': typeof TripRoute
   '/booking/$id': typeof BookingIdRoute
@@ -117,6 +126,7 @@ export interface FileRouteTypes {
     | '/discover'
     | '/import'
     | '/map'
+    | '/privacy'
     | '/profile'
     | '/trip'
     | '/booking/$id'
@@ -129,6 +139,7 @@ export interface FileRouteTypes {
     | '/discover'
     | '/import'
     | '/map'
+    | '/privacy'
     | '/profile'
     | '/trip'
     | '/booking/$id'
@@ -141,6 +152,7 @@ export interface FileRouteTypes {
     | '/discover'
     | '/import'
     | '/map'
+    | '/privacy'
     | '/profile'
     | '/trip'
     | '/booking/$id'
@@ -154,6 +166,7 @@ export interface RootRouteChildren {
   DiscoverRoute: typeof DiscoverRoute
   ImportRoute: typeof ImportRoute
   MapRoute: typeof MapRoute
+  PrivacyRoute: typeof PrivacyRoute
   ProfileRoute: typeof ProfileRoute
   TripRoute: typeof TripRoute
   BookingIdRoute: typeof BookingIdRoute
@@ -204,6 +217,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MapRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/profile': {
       id: '/profile'
       path: '/profile'
@@ -242,6 +262,7 @@ const rootRouteChildren: RootRouteChildren = {
   DiscoverRoute: DiscoverRoute,
   ImportRoute: ImportRoute,
   MapRoute: MapRoute,
+  PrivacyRoute: PrivacyRoute,
   ProfileRoute: ProfileRoute,
   TripRoute: TripRoute,
   BookingIdRoute: BookingIdRoute,

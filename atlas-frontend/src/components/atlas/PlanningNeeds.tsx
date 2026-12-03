@@ -1,3 +1,4 @@
+import { t } from "@/lib/atlas/i18n";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -74,8 +75,8 @@ const ROLES: { value: PlanPlaceRole; label: string }[] = [
 
 function copyFor(need: PlanningNeed): Copy {
   return COPY[need.code] ?? {
-    title: "More planning information is needed",
-    body: "Atlas needs another confirmed fact before it can close this part of the plan.",
+    title: t("More planning information is needed"),
+    body: t("Atlas needs another confirmed fact before it can close this part of the plan."),
     Icon: CircleHelp,
   };
 }
@@ -102,7 +103,7 @@ export function PlanningNeeds({
     try {
       await fn();
     } catch {
-      setError("Atlas couldn't save that answer. Try again.");
+      setError(t("Atlas couldn't save that answer. Try again."));
     } finally {
       setBusy(null);
     }
@@ -112,7 +113,7 @@ export function PlanningNeeds({
     <section className="mx-5 mt-9 md:mx-10">
       <div className="mb-3 flex items-baseline justify-between">
         <h2 className="eyebrow">
-          Needs planning · {needs.length}
+          {t(" Needs planning · ")}{needs.length}
         </h2>
       </div>
 
@@ -127,10 +128,10 @@ export function PlanningNeeds({
               </div>
 
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">{title}</p>
+                <p className="text-sm font-medium">{t(title)}</p>
 
                 <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                  {body}
+                  {t(body)}
                 </p>
 
                 {need.code === "date_unknown" &&
@@ -151,8 +152,7 @@ export function PlanningNeeds({
                           }
                           className="rounded-full border border-border px-3 py-1.5 text-xs font-medium"
                         >
-                          Tomorrow
-                        </button>
+                          {t(" Tomorrow ")}</button>
 
                         <button
                           type="button"
@@ -168,8 +168,7 @@ export function PlanningNeeds({
                           }
                           className="rounded-full border border-border px-3 py-1.5 text-xs font-medium"
                         >
-                          This weekend
-                        </button>
+                          {t(" This weekend ")}</button>
                       </div>
 
                       <div className="flex gap-2">
@@ -178,8 +177,8 @@ export function PlanningNeeds({
                           onChange={(e) =>
                             setPlanDate(e.target.value)
                           }
-                          placeholder="30-31 October"
-                          aria-label="Trip date"
+                          placeholder={t("30-31 October")}
+                          aria-label={t("Trip date")}
                           className="min-w-0 flex-1 rounded-xl border border-border bg-background px-3 py-2 text-sm"
                         />
 
@@ -200,8 +199,7 @@ export function PlanningNeeds({
                           }
                           className="rounded-xl bg-foreground px-4 py-2 text-xs font-medium text-background disabled:opacity-40"
                         >
-                          Save
-                        </button>
+                          {t(" Save ")}</button>
                       </div>
                     </div>
                   )}
@@ -225,7 +223,7 @@ export function PlanningNeeds({
                           }
                           className="rounded-full border border-border px-3 py-1.5 text-xs font-medium"
                         >
-                          {choice.label}
+                          {t(choice.label)}
                         </button>
                       ))}
                     </div>
@@ -243,8 +241,7 @@ export function PlanningNeeds({
                         }
                         className="rounded-full border border-border px-3 py-1.5 text-xs font-medium"
                       >
-                        Yes, overnight
-                      </button>
+                        {t(" Yes, overnight ")}</button>
 
                       <button
                         disabled={busy !== null}
@@ -255,8 +252,7 @@ export function PlanningNeeds({
                         }
                         className="rounded-full border border-border px-3 py-1.5 text-xs font-medium"
                       >
-                        No overnight
-                      </button>
+                        {t(" No overnight ")}</button>
                     </div>
                   )}
 
@@ -267,7 +263,7 @@ export function PlanningNeeds({
                       <input
                         value={origin}
                         onChange={(e) => setOrigin(e.target.value)}
-                        placeholder="e.g. Podgorica"
+                        placeholder={t("e.g. Podgorica")}
                         className="min-w-0 flex-1 rounded-xl border border-border bg-background px-3 py-2 text-sm"
                       />
 
@@ -285,8 +281,8 @@ export function PlanningNeeds({
                         className="rounded-xl bg-foreground px-4 py-2 text-xs font-medium text-background disabled:opacity-40"
                       >
                         {need.code === "arrival_origin_unresolved"
-                          ? "Update"
-                          : "Save"}
+                          ? t("Update")
+                          : t("Save")}
                       </button>
                     </div>
                   )}
@@ -310,7 +306,7 @@ export function PlanningNeeds({
                               : digits;
                           setArrivalTime(formatted);
                         }}
-                        aria-label="Arrival time"
+                        aria-label={t("Arrival time")}
                         className="w-24 rounded-xl border border-border bg-background px-3 py-2 text-sm"
                       />
 
@@ -328,8 +324,7 @@ export function PlanningNeeds({
                         }
                         className="rounded-xl bg-foreground px-4 py-2 text-xs font-medium text-background disabled:opacity-40"
                       >
-                        Save
-                      </button>
+                        {t(" Save ")}</button>
                     </div>
                   )}
 
@@ -346,8 +341,7 @@ export function PlanningNeeds({
       )}
 
       <p className="mt-2 text-xs text-muted-foreground">
-        Atlas asks before turning assumptions into planning requirements.
-      </p>
+        {t(" Atlas asks before turning assumptions into planning requirements. ")}</p>
     </section>
   );
 }

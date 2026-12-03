@@ -1,0 +1,1361 @@
+package com.korsakovgroup.atlas;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.OpenableColumns;
+import android.text.Editable;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.korsakovgroup.atlas.data.AtlasApi;
+import com.korsakovgroup.atlas.data.AtlasApi.PlanAction;
+import com.korsakovgroup.atlas.data.TripRecord;
+import com.korsakovgroup.atlas.data.TripStore;
+import com.korsakovgroup.atlas.ui.AtlasIcon;
+import com.korsakovgroup.atlas.ui.TripExplore;
+import com.korsakovgroup.atlas.ui.JourneySketchView;
+import com.korsakovgroup.atlas.ui.TripPresentation;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.ref.WeakReference;
+import java.text.DateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Real Android views over the Atlas JSON API. No browser or WebView renders the app. */
+public final class MainActivity extends Activity {
+    private static final int BACKGROUND = Color.rgb(247, 244, 236);
+    private static final int INK = Color.rgb(14, 47, 59);
+    private static final int MUTED = Color.rgb(100, 112, 113);
+    private static final int SURFACE = Color.rgb(255, 253, 248);
+    private static final int LINE = Color.rgb(221, 219, 207);
+    private static final int SELECTED = Color.rgb(235, 233, 221);
+    private static final int ERROR = Color.rgb(145, 52, 42);
+    private static final int PDF_REQUEST = 401;
+    private static final int MAX_PDF = 5 * 1024 * 1024;
+    private static final int MAX_TEXT_CHARS = 150 * 1024;
+    private static final int TODAY = 0, TRIP = 1, IMPORT = 2, SETTINGS = 3, EXPLORE = 4;
+    private static State processState;
+    private State state;
+    private LinearLayout root;
+    private LinearLayout body;
+    private LinearLayout navBar;
+
+    /** Process-scoped state keeps in-flight work and text through rotation, never an Activity. */
+    private static final class State {
+        final Context app;
+        final TripStore store;
+        final SharedPreferences prefs;
+        final ExecutorService worker = Executors.newSingleThreadExecutor();
+        final Handler main = new Handler(Looper.getMainLooper());
+        WeakReference<MainActivity> owner = new WeakReference<>(null);
+        List<TripRecord> trips = new ArrayList<>();
+        String selectedId;
+        String language;
+        boolean welcomeCompleted;
+        boolean exploreMap;
+        boolean planMutation;
+        boolean uncertainPlan;
+        JSONObject lastMobility;
+        String mobilityPlanKey;
+        String importText = "";
+        String newTripLabel = "";
+        Uri pdfUri;
+        String pdfName = "";
+        int tab;
+        boolean loaded;
+        boolean busy;
+        boolean noticeError;
+        String notice = "";
+        String progress = "";
+        long operation;
+        boolean uncertainImport;
+        String uncertainSession;
+        PendingSave pendingSave;
+        Incoming queuedIncoming;
+
+        State(Context context) throws IOException {
+            app = context.getApplicationContext();
+            store = new TripStore(app);
+            prefs = app.getSharedPreferences("atlas_native_ui", MODE_PRIVATE);
+            language = AppLanguage.resolve(prefs.getString("language", null), Locale.getDefault());
+            welcomeCompleted = prefs.getBoolean("welcome_completed", false);
+            selectedId = prefs.getString("selected_trip", null);
+        }
+    }
+
+    private static final class Incoming {
+        final String text;
+        final Uri pdf;
+        Incoming(String text, Uri pdf) { this.text = text; this.pdf = pdf; }
+    }
+
+    private static final class PendingSave {
+        final String label;
+        final AtlasApi.Result result;
+        PendingSave(String label, AtlasApi.Result result) { this.label = label; this.result = result; }
+    }
+
+    private static final class SaveFailure extends IOException {
+        final PendingSave pending;
+        SaveFailure(PendingSave pending, IOException cause) { super("local_save_failed", cause); this.pending = pending; }
+    }
+
+    private static final class Saved {
+        final TripRecord record;
+        final List<TripRecord> records;
+        final JSONArray outcomes;
+        final JSONObject mobility;
+        Saved(TripRecord record, List<TripRecord> records, JSONArray outcomes, JSONObject mobility) {
+            this.record = record; this.records = records; this.outcomes = outcomes; this.mobility=mobility;
+        }
+    }
+
+    private interface Job<T> { T run() throws Exception; }
+    private interface Success<T> { void accept(State state, T value); }
+
+    @Override protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        try {
+            if (processState == null) processState = new State(this);
+            state = processState;
+        } catch (Exception error) {
+            showStorageFailure();
+            return;
+        }
+        state.owner = new WeakReference<>(this);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
+        getWindow().setStatusBarColor(BACKGROUND);
+        getWindow().setNavigationBarColor(BACKGROUND);
+        int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        if (Build.VERSION.SDK_INT < 30) flags |= View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
+        getWindow().getDecorView().setSystemUiVisibility(flags);
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+        }
+        redraw();
+        if (!state.loaded && !state.busy) loadTrips();
+        // Queue a first-launch share while the encrypted trip list is loading.
+        // Starting PDF metadata work before this load would leave loaded=false.
+        if (savedInstanceState == null) readIncoming(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        readIncoming(intent);
+    }
+
+    @Override protected void onDestroy() {
+        if (state != null && state.owner.get() == this) state.owner.clear();
+        super.onDestroy();
+    }
+
+    // API 33+ uses OnBackInvokedCallback; pre-33 uses this fallback.
+    @android.annotation.SuppressLint("GestureBackNavigation")
+    @Override public void onBackPressed() { handleBack(); }
+
+    private void handleBack() {
+        if (state == null) { finish(); return; }
+        if (!state.welcomeCompleted) { finish(); return; }
+        if (state.busy) {
+            Toast.makeText(this, tr("Дождитесь завершения операции.", "Please wait for the current operation."), Toast.LENGTH_SHORT).show();
+        } else if (state.tab != TODAY) {
+            state.tab = TODAY;
+            redraw();
+        } else if (state.pendingSave != null) {
+            new AlertDialog.Builder(this).setTitle(tr("Поездка ещё не сохранена", "Trip not saved yet"))
+                    .setMessage(tr("Результат получен с сервера, но пока хранится только в памяти. Сначала повторите сохранение на телефон.",
+                            "The server responded, but this trip is still held only in memory. Retry saving it to this phone first."))
+                    .setPositiveButton(tr("Сохранить", "Save"), (d,w) -> retrySave())
+                    .setNegativeButton(tr("Остаться", "Stay"), null).show();
+        } else {
+            finish();
+        }
+    }
+
+    private static void notifyOwner(State state) {
+        MainActivity owner = state.owner.get();
+        if (owner != null && !owner.isFinishing() && !owner.isDestroyed()) {
+            owner.redraw();
+            if (state.welcomeCompleted && !state.busy && state.queuedIncoming != null) {
+                Incoming incoming = state.queuedIncoming;
+                state.queuedIncoming = null;
+                owner.offerIncoming(incoming);
+            }
+        }
+    }
+
+    private static String tr(State state, String ru, String en) { return "ru".equals(state.language) ? ru : en; }
+    private String tr(String ru, String en) { return tr(state, ru, en); }
+    private boolean ru() { return "ru".equals(state.language); }
+    private int dp(float value) { return Math.round(getResources().getDisplayMetrics().density * value); }
+    private static String str(JSONObject o, String key) { return TripPresentation.text(o, key); }
+    private static JSONArray arr(JSONObject o, String key) { return TripPresentation.array(o, key); }
+
+    private TripRecord current() {
+        if (state.selectedId == null) return null;
+        for (TripRecord record : state.trips) if (state.selectedId.equals(record.id)) return record;
+        return null;
+    }
+
+    private AtlasApi api() { return new AtlasApi(state.language, TimeZone.getDefault().getID()); }
+
+    private <T> void work(String progress, boolean mutation, Job<T> job, Success<T> success) {
+        if (state.busy) return;
+        State s = state;
+        s.busy = true;
+        s.progress = progress;
+        s.notice = "";
+        s.noticeError = false;
+        final long operation = ++s.operation;
+        redraw();
+        s.worker.execute(() -> {
+            try {
+                T value = job.run();
+                s.main.post(() -> {
+                    if (s.operation != operation) return;
+                    s.busy = false;
+                    s.progress = "";
+                    success.accept(s, value);
+                    notifyOwner(s);
+                });
+            } catch (Exception error) {
+                s.main.post(() -> {
+                    if (s.operation != operation) return;
+                    s.busy = false;
+                    s.progress = "";
+                    s.noticeError = true;
+                    if (s.planMutation && !(error instanceof AtlasApi.ApiException && ((AtlasApi.ApiException) error).outcomeUncertain)) s.planMutation=false;
+                    if (error instanceof SaveFailure) {
+                        s.pendingSave = ((SaveFailure) error).pending;
+                        s.notice = tr(s, "Сервер обработал запрос, но поездку не удалось сохранить на телефоне. Повторите сохранение ниже; документ повторно не отправляется.",
+                                "The server processed the request, but this phone could not save the trip. Retry saving below; your document will not be sent again.");
+                    } else if (error instanceof AtlasApi.ApiException && ((AtlasApi.ApiException) error).outcomeUncertain && mutation) {
+                        if (s.planMutation) {
+                            s.uncertainPlan = true;
+                            s.notice = tr(s, "Изменение плана могло сохраниться на сервере. Сначала обновите поездку, прежде чем повторять действие.",
+                                    "The planning change may have been saved. Refresh the trip before trying again.");
+                        } else {
+                            s.uncertainImport = true;
+                            s.notice = tr(s, "Не удалось подтвердить результат отправки. Сервер мог принять документ. Если это существующая поездка, сначала обновите её.",
+                                    "The upload result could not be confirmed. The server may have received the document. Refresh an existing trip before trying again.");
+                        }
+                    } else {
+                        s.notice = errorMessage(s, error);
+                    }
+                    notifyOwner(s);
+                });
+            }
+        });
+    }
+
+    private static String errorMessage(State s, Exception error) {
+        if ("pdf_too_large".equals(error.getMessage())) return tr(s, "PDF превышает 5 МБ. Выберите файл меньшего размера.", "This PDF is larger than 5 MB. Choose a smaller file.");
+        if ("not_a_pdf".equals(error.getMessage())) return tr(s, "В выбранном файле нет корректного заголовка PDF. Выберите исходный PDF подтверждения.", "This file does not have a valid PDF header. Choose the original PDF confirmation.");
+        if ("document_permission_expired".equals(error.getMessage()) || "document_unavailable".equals(error.getMessage())) return tr(s, "Доступ к файлу потерян. Выберите PDF ещё раз.", "Access to this file was lost. Select the PDF again.");
+        if (error instanceof AtlasApi.ApiException) {
+            AtlasApi.ApiException e = (AtlasApi.ApiException) error;
+            if (e.status == 401 || e.status == 403 || e.status == 404 || e.status == 410) {
+                return tr(s, "Сервер не подтвердил доступ к поездке. Сохранённая копия оставлена на телефоне. Проверьте ключ доступа или повторите попытку позже.",
+                        "The server could not confirm access to this trip. Your saved copy remains on this phone. Check the access key or try again later.");
+            }
+            if (e.status == 413) return tr(s, "Документ слишком большой. Выберите PDF до 5 МБ или сократите текст.", "This document is too large. Choose a PDF up to 5 MB or shorten the text.");
+            if (e.status == 429) return tr(s, "Слишком много запросов. Подождите и повторите попытку.", "Too many requests. Wait a little before trying again.");
+            if ("unreadable".equals(e.code) || "ambiguous".equals(e.code) || "import_unreadable".equals(e.code)
+                    || "import_ambiguous".equals(e.code) || e.status == 422) {
+                return tr(s, "Не удалось однозначно прочитать бронирование. Проверьте даты, маршрут и полный текст подтверждения. Скан PDF без текстового слоя не поддерживается.",
+                        "This booking could not be read unambiguously. Check the dates, route and full confirmation text. Scanned PDFs without a text layer are not supported.");
+            }
+            if (e.status == 400 || e.status == 415) return tr(s, "Проверьте документ или ключ доступа. Поддерживаются текст и PDF с текстовым слоем.", "Check the document or access key. Text and PDFs with a text layer are supported.");
+            if (e.status >= 500) return tr(s, "Сервер Atlas временно недоступен. Сохранённые поездки доступны на телефоне.", "Atlas is temporarily unavailable. Saved trips remain available on this phone.");
+        }
+        return tr(s, "Не удалось завершить операцию. Проверьте подключение и свободное место на телефоне. Сохранённые поездки не удалены.",
+                "The operation could not be completed. Check your connection and available storage. Saved trips have not been deleted.");
+    }
+
+    private static Saved saveResponse(TripStore store, String label, AtlasApi.Result result) throws IOException {
+        try {
+            TripRecord record = store.save(label, result.session, result.trip);
+            return new Saved(record, store.list(), result.understood, result.mobility);
+        } catch (IOException error) {
+            throw new SaveFailure(new PendingSave(label, result), error);
+        }
+    }
+
+    private static void select(State s, String id) {
+        s.selectedId = id;
+        s.prefs.edit().putString("selected_trip", id).apply();
+    }
+
+    private static void applySaved(State s, Saved value) {
+        s.trips = value.records;
+        select(s, value.record.id);
+        s.pendingSave = null;
+        s.uncertainImport = false;
+        s.lastMobility=null;
+        s.uncertainPlan=false;
+        s.planMutation=false;
+        s.mobilityPlanKey=null;
+        s.uncertainSession = null;
+    }
+
+    private void loadTrips() {
+        TripStore store = state.store;
+        work(tr("Открываем сохранённые поездки…", "Opening saved trips…"), false, store::list, (s, records) -> {
+            s.trips = records;
+            s.loaded = true;
+            boolean found = false;
+            for (TripRecord r : records) if (r.id.equals(s.selectedId)) found = true;
+            if (!found && !records.isEmpty()) select(s, records.get(0).id);
+            if (!found && records.isEmpty()) select(s, null);
+        });
+    }
+
+    private void refreshTrip() {
+        TripRecord trip = current();
+        if (trip == null || state.pendingSave != null) return;
+        AtlasApi api = api();
+        TripStore store = state.store;
+        work(tr("Обновляем поездку…", "Refreshing trip…"), false,
+                () -> saveResponse(store, trip.label, api.getTrip(trip.session)), (s, saved) -> {
+                    applySaved(s, saved);
+                    s.notice = tr(s, "Поездка обновлена и сохранена на телефоне.", "Trip refreshed and saved on this phone.");
+                });
+    }
+
+    private void retrySave() {
+        PendingSave pending = state.pendingSave;
+        if (pending == null) return;
+        TripStore store = state.store;
+        work(tr("Сохраняем на телефон…", "Saving to this phone…"), false,
+                () -> saveResponse(store, pending.label, pending.result), (s, saved) -> {
+                    applySaved(s, saved);
+                    s.importText = ""; s.pdfUri = null; s.pdfName = "";
+                    s.tab = TRIP;
+                    s.notice = tr(s, "Поездка сохранена.", "Trip saved.");
+                });
+    }
+
+    private void redraw() {
+        if (state == null || isFinishing() || isDestroyed()) return;
+        navBar = null;
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BACKGROUND);
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            int left, top, right, bottom;
+            boolean keyboard = false;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
+                left = bars.left; top = bars.top; right = bars.right; bottom = Math.max(bars.bottom, ime.bottom);
+                keyboard = insets.isVisible(WindowInsets.Type.ime());
+            } else {
+                left = insets.getSystemWindowInsetLeft(); top = insets.getSystemWindowInsetTop();
+                right = insets.getSystemWindowInsetRight(); bottom = insets.getSystemWindowInsetBottom();
+            }
+            view.setPadding(left, top, right, bottom);
+            if (navBar != null) navBar.setVisibility(keyboard && state.tab == IMPORT ? View.GONE : View.VISIBLE);
+            return insets;
+        });
+        setContentView(root);
+        if (!state.welcomeCompleted) {
+            renderWelcome();
+            root.requestApplyInsets();
+            return;
+        }
+        addHeader();
+        if (state.busy) {
+            ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            progress.setIndeterminate(true);
+            progress.setIndeterminateTintList(ColorStateList.valueOf(INK));
+            root.addView(progress, new LinearLayout.LayoutParams(-1, dp(3)));
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(22), dp(22), dp(22), dp(20));
+        scroll.addView(body, new ScrollView.LayoutParams(-1,-2));
+        root.addView(scroll, new LinearLayout.LayoutParams(-1,0,1));
+        addNotice();
+        if (state.tab == TODAY) renderToday();
+        else if (state.tab == TRIP) renderTrip();
+        else if (state.tab == IMPORT) renderImport();
+        else if (state.tab == EXPLORE) renderExplore();
+        else renderSettings();
+        addNavigation();
+        root.requestApplyInsets();
+    }
+
+
+    /** The first screen uses device locale by default and a previously saved manual choice. */
+    private void renderWelcome() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        LinearLayout outer = vertical();
+        outer.setGravity(Gravity.CENTER);
+        outer.setPadding(dp(20), dp(24), dp(20), dp(24));
+        LinearLayout panel = vertical();
+        panel.setGravity(Gravity.CENTER_HORIZONTAL);
+        int width = Math.max(dp(240), Math.min(dp(440),
+                getResources().getDisplayMetrics().widthPixels - dp(40)));
+        outer.addView(panel, new LinearLayout.LayoutParams(width, -2));
+
+        LinearLayout emblem = vertical();
+        emblem.setGravity(Gravity.CENTER);
+        emblem.setBackground(shape(SURFACE, 28, LINE));
+        ImageView image = new ImageView(this);
+        image.setImageResource(R.drawable.atlas_foreground);
+        image.setContentDescription(tr("Логотип Atlas", "Atlas logo"));
+        emblem.addView(image, new LinearLayout.LayoutParams(dp(146), dp(146)));
+        LinearLayout.LayoutParams emblemParams = new LinearLayout.LayoutParams(dp(170), dp(170));
+        emblemParams.setMargins(0, 0, 0, dp(24));
+        panel.addView(emblem, emblemParams);
+
+        TextView brand = text("K O R S A K O V", 13, INK);
+        brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        brand.setLetterSpacing(.13f);
+        brand.setGravity(Gravity.CENTER);
+        add(panel, brand, 0, 10);
+        TextView atlas = serif("Atlas", 38);
+        atlas.setTypeface(Typeface.create("serif", Typeface.ITALIC));
+        atlas.setGravity(Gravity.CENTER);
+        add(panel, atlas, 0, 22);
+
+        TextView title = serif(tr("Добро пожаловать.", "Welcome aboard."), 31);
+        title.setGravity(Gravity.CENTER);
+        add(panel, title, 0, 16);
+        TextView subtitle = text(
+                tr("Билеты, отели и план поездки в одном месте. Сохранённую поездку можно открыть без интернета.",
+                   "Flights, hotels and your itinerary in one place. Saved trips can be opened offline."),
+                16, MUTED);
+        subtitle.setGravity(Gravity.CENTER);
+        add(panel, subtitle, 0, 32);
+
+        TextView prompt = text(tr("Язык приложения", "App language"), 14, INK);
+        prompt.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        prompt.setGravity(Gravity.CENTER);
+        add(panel, prompt, 0, 14);
+        LinearLayout languages = horizontal();
+        Button russian = button("Русский", ru(), () -> changeWelcomeLanguage("ru"));
+        Button english = button("English", !ru(), () -> changeWelcomeLanguage("en"));
+        languages.addView(russian, new LinearLayout.LayoutParams(0, dp(52), 1));
+        LinearLayout.LayoutParams englishParams = new LinearLayout.LayoutParams(0, dp(52), 1);
+        englishParams.setMarginStart(dp(10));
+        languages.addView(english, englishParams);
+        add(panel, languages, 0, 14);
+
+        TextView hint = text(
+                tr("По умолчанию используется язык устройства. Его можно изменить здесь или позже в настройках.",
+                   "Your device language is the default. You can change it here or later in Settings."),
+                13, MUTED);
+        hint.setGravity(Gravity.CENTER);
+        add(panel, hint, 0, 28);
+
+        add(panel, button(tr("Начать", "Get started"), true, this::completeWelcome), 0, 12);
+        TextView footer = text(tr("Ваш Atlas. Ваши поездки.", "Your Atlas. Your journeys."), 12, MUTED);
+        footer.setGravity(Gravity.CENTER);
+        add(panel, footer, 4, 0);
+        scroll.addView(outer, new ScrollView.LayoutParams(-1, -2));
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+    }
+
+    private void changeWelcomeLanguage(String newLanguage) {
+        if (!"ru".equals(newLanguage) && !"en".equals(newLanguage)) return;
+        if (!state.prefs.edit().putString("language", newLanguage).commit()) {
+            Toast.makeText(this, tr("Не удалось сохранить язык", "Could not save language"),
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        state.language = newLanguage;
+        redraw();
+    }
+
+    private void completeWelcome() {
+        if (state == null || state.welcomeCompleted) return;
+        if (!state.prefs.edit().putString("language", state.language)
+                .putBoolean("welcome_completed", true).commit()) {
+            Toast.makeText(this, tr("Не удалось сохранить настройки", "Could not save preferences"),
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        state.welcomeCompleted = true;
+        state.tab = TODAY;
+        redraw();
+        if (!state.busy && state.queuedIncoming != null) {
+            Incoming incoming = state.queuedIncoming;
+            state.queuedIncoming = null;
+            offerIncoming(incoming);
+        }
+    }
+
+    private void addHeader() {
+        LinearLayout header = vertical();
+        header.setPadding(dp(22),dp(18),dp(22),dp(13));
+        LinearLayout brand = horizontal();
+        TextView word = text("K O R S A K O V", 13, INK);
+        word.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        brand.addView(word);
+        TextView atlas = text(" Atlas",24,INK);
+        atlas.setTypeface(Typeface.create("serif",Typeface.ITALIC));
+        brand.addView(atlas);
+        header.addView(brand);
+        // The selected trip matters on Today/Trip/Import, but not Settings.
+        // "New trip" already lives in the chooser: no roaming duplicate '+' button.
+        if (state.loaded && state.tab != SETTINGS) {
+            LinearLayout selector = horizontal();
+            selector.setPadding(0,dp(12),0,0);
+            TripRecord trip = current();
+            Button choose = button((trip == null ? tr("Новая поездка", "New trip") : trip.label) + "  ▾", false, this::showTripChooser);
+            choose.setTextSize(14);
+            choose.setMaxLines(1);
+            choose.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            selector.addView(choose,new LinearLayout.LayoutParams(-1,dp(48)));
+            header.addView(selector);
+        }
+        root.addView(header,new LinearLayout.LayoutParams(-1,-2));
+        View line = new View(this); line.setBackgroundColor(LINE);
+        root.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));
+    }
+
+    private void addNotice() {
+        if (state.busy) {
+            TextView progress = text(state.progress,14,MUTED);
+            add(body,progress,0,16);
+        } else if (!state.notice.isEmpty()) {
+            LinearLayout banner = card();
+            banner.addView(text(state.notice,14,state.noticeError ? ERROR : INK));
+            add(body,banner,0,18);
+        }
+        if (state.pendingSave != null) add(body,button(tr("Повторить сохранение", "Retry saving"),true,this::retrySave),0,18);
+        if (!state.loaded && !state.busy) add(body,button(tr("Повторить открытие поездок", "Retry opening trips"),false,this::loadTrips),0,18);
+    }
+
+    private void renderToday() {
+        TripRecord record = current();
+        if (record == null) {
+            eyebrow(tr("ВАШ ATLAS", "YOUR ATLAS"));
+            heading(tr("Поездка начинается\nс одного билета.", "Your next trip,\nin one place."));
+            paragraph(tr("Добавьте подтверждение рейса или отеля. Бронирования и план поездки будут собраны здесь и сохранены на телефоне.",
+                    "Add a flight or hotel confirmation. Keep bookings and your itinerary together, saved on this phone."));
+            add(body,button(tr("Добавить бронирование", "Add a booking"),true,() -> showTab(IMPORT)),16,14);
+            add(body,button(tr("Открыть сохранённую поездку", "Open a saved trip"),false,this::showTripChooser),0,16);
+            paragraph(tr("Для импорта и обновления нужен интернет. Сохранённую поездку можно читать без подключения.",
+                    "Importing and refreshing need an internet connection. Saved trips can be read offline."));
+            return;
+        }
+        JSONObject trip = record.trip;
+        eyebrow(tr("СЕГОДНЯ", "TODAY"));
+        String route = TripPresentation.route(trip);
+        heading(route.isEmpty() ? record.label : route);
+        if (!str(trip,"dates").isEmpty()) paragraph(str(trip,"dates"));
+        cacheNote(record);
+        JSONObject next = trip.optJSONObject("next_item");
+        if (next != null) {
+            LinearLayout card = card();
+            add(card,text(tr("Далее по плану", "Next on your plan"),13,MUTED),0,8);
+            String key = str(next,"key");
+            TripPresentation.Booking found = null;
+            for (TripPresentation.Booking booking : TripPresentation.bookings(trip,ru())) if (!key.isEmpty() && key.equals(booking.key)) found=booking;
+            String nextTitle = found != null ? found.title : str(next,"place");
+            if (nextTitle.isEmpty()) nextTitle = TripPresentation.kind(str(next,"kind"),ru());
+            add(card,serif(nextTitle,24),0,8);
+            JSONObject starts = next.optJSONObject("starts");
+            String timing = TripPresentation.join(" · ",str(starts,"local").replace('T',' '),str(starts,"timezone"));
+            if (!timing.isEmpty()) add(card,text(timing,15,INK),0,4);
+            JSONArray issues = arr(next,"issues");
+            for (int i=0;i<issues.length();i++) if (issues.opt(i) instanceof String) add(card,text(issues.optString(i),14,MUTED),4,0);
+            TripPresentation.Booking captured=found;
+            if (captured != null) add(card,button(tr("Посмотреть детали", "View details"),false,() -> showBooking(captured)),12,0);
+            add(body,card,20,18);
+        } else {
+            LinearLayout summary=card();
+            add(summary,serif(tr("Ваша поездка под рукой", "Your trip at hand"),24),0,8);
+            int count=arr(trip,"bookings").length();
+            add(summary,text(tr("Бронирований: ","Bookings: ")+count,16,INK),0,8);
+            add(summary,button(tr("Открыть поездку", "Open trip"),false,() -> showTab(TRIP)),8,0);
+            add(body,summary,20,18);
+        }
+        renderAttention(trip);
+        add(body,button(tr("Маршрут и свободное время", "Journey and free time"),false,() -> openExplore(true)),8,8);
+        JSONArray nextSteps=arr(trip,"next");
+        if (nextSteps.length()>0) {
+            section(tr("Что дальше", "Next steps"));
+            for (int i=0;i<nextSteps.length();i++) {
+                JSONObject step=nextSteps.optJSONObject(i);
+                if (step == null || str(step,"label").isEmpty()) continue;
+                LinearLayout c=card();
+                add(c,text(str(step,"label"),16,INK),0,4);
+                if (!str(step,"hint").isEmpty()) c.addView(text(str(step,"hint"),14,MUTED));
+                add(body,c,0,10);
+            }
+        }
+    }
+
+    private void cacheNote(TripRecord record) {
+        String saved=DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT,
+                ru() ? new Locale("ru") : Locale.ENGLISH).format(new Date(record.updatedAt));
+        paragraph(tr("Сохранено на телефоне: ", "Saved on this phone: ")+saved+". "+
+                tr("Данные могут измениться; обновите их при подключении.", "Details may change; refresh when connected."));
+        add(body,button(tr("Обновить поездку", "Refresh trip"),false,this::refreshTrip),0,8);
+    }
+
+    private void renderAttention(JSONObject trip) {
+        JSONArray attention=arr(trip,"attention");
+        if (attention.length()==0) return;
+        section(tr("Требует внимания", "Needs attention"));
+        for (int i=0;i<attention.length();i++) {
+            JSONObject issue=attention.optJSONObject(i);
+            if (issue==null) continue;
+            LinearLayout c=card();
+            String title=str(issue,"headline");
+            if (!title.isEmpty()) add(c,text(title,17,INK),0,8);
+            JSONArray lines=arr(issue,"lines");
+            for (int j=0;j<lines.length();j++) if (lines.opt(j) instanceof String) add(c,text(lines.optString(j),15,MUTED),0,6);
+            for (String key:new String[]{"status","plan"}) if (!str(issue,key).isEmpty()) add(c,text(str(issue,key),14,MUTED),4,0);
+            add(body,c,0,12);
+        }
+    }
+
+    private void renderTrip() {
+        eyebrow(tr("ПОЕЗДКА", "TRIP"));
+        TripRecord record=current();
+        if (record==null) {
+            heading(tr("Все детали —\nв одном месте.", "Every detail.\nOne place."));
+            paragraph(tr("Добавьте первое бронирование, чтобы начать поездку.", "Add the first booking to start your trip."));
+            add(body,button(tr("Добавить бронирование", "Add a booking"),true,() -> showTab(IMPORT)),16,0);
+            return;
+        }
+        heading(record.label);
+        cacheNote(record);
+        add(body,button(tr("Посмотреть маршрут", "Route overview"),false,() -> openExplore(true)),4,6);
+        add(body,button(tr("Свободное время", "Free time"),false,() -> openExplore(false)),0,12);
+        List<TripPresentation.Booking> bookings=TripPresentation.bookings(record.trip,ru());
+        section(tr("Бронирования и планы", "Bookings and plans"));
+        if (bookings.isEmpty()) paragraph(tr("В этой поездке пока нет бронирований.", "No bookings in this trip yet."));
+        for (TripPresentation.Booking booking:bookings) {
+            LinearLayout c=card();
+            add(c,text(TripPresentation.kind(booking.kind,ru()).toUpperCase(ru()?new Locale("ru"):Locale.ENGLISH),12,MUTED),0,8);
+            add(c,serif(booking.title,23),0,6);
+            if (!booking.when.isEmpty()) add(c,text(booking.when,15,INK),0,6);
+            add(c,text(booking.status,13,MUTED),0,10);
+            add(c,button(tr("Детали", "Details"),false,() -> showBooking(booking)),0,0);
+            if (booking.plan && !booking.key.isEmpty()) addPlanActions(c, record, booking.key);
+            add(body,c,0,14);
+        }
+        add(body,button(tr("Добавить бронирование", "Add a booking"),true,() -> showTab(IMPORT)),8,20);
+        JSONArray days=arr(record.trip,"days");
+        if (days.length()>0) section(tr("План по дням", "Day by day"));
+        for (int i=0;i<days.length();i++) {
+            JSONObject day=days.optJSONObject(i);
+            if (day==null) continue;
+            String label=str(day,"label");
+            add(body,text(label.isEmpty()?str(day,"date"):label,17,INK),8,10);
+            JSONArray itinerary=arr(day,"itinerary");
+            for (int j=0;j<itinerary.length();j++) {
+                JSONObject entry=itinerary.optJSONObject(j);
+                if (entry==null) continue;
+                LinearLayout c=card();
+                if (!str(entry,"time").isEmpty()) add(c,text(str(entry,"time"),14,MUTED),0,5);
+                add(c,text(str(entry,"label"),17,INK),0,4);
+                if (!str(entry,"detail").isEmpty()) add(c,text(str(entry,"detail"),14,MUTED),0,4);
+                if (entry.optBoolean("assumed",false)) c.addView(text(tr("Предположение в плане", "Assumption in the plan"),12,MUTED));
+                add(body,c,0,10);
+            }
+        }
+    }
+
+    private void openExplore(boolean map) {
+        state.exploreMap=map;
+        showTab(EXPLORE);
+    }
+
+    /** Discover shows server-sourced free windows only; the map is an honest route sketch. */
+    private void renderExplore() {
+        eyebrow(tr("МАРШРУТ И ОТКРЫТИЯ", "JOURNEY & DISCOVER"));
+        heading(tr("Исследуйте поездку.", "Explore your journey."));
+        TripRecord record=current();
+        if (record==null) {
+            paragraph(tr("Добавьте билет или подтверждение отеля, чтобы построить обзор маршрута.",
+                    "Add a flight or hotel confirmation to build your journey overview."));
+            add(body,button(tr("Добавить бронирование", "Add a booking"),true,()->showTab(IMPORT)),8,0);
+            return;
+        }
+        cacheNote(record);
+        LinearLayout choices=horizontal();
+        choices.addView(button(tr("Маршрут","Route"),state.exploreMap,()->openExplore(true)),new LinearLayout.LayoutParams(0,dp(52),1));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(52),1);p.setMarginStart(dp(8));
+        choices.addView(button(tr("Свободное время","Free time"),!state.exploreMap,()->openExplore(false)),p);
+        add(body,choices,4,18);
+        if (state.exploreMap) renderRouteOverview(record);
+        else renderDiscover(record);
+    }
+
+    private void renderRouteOverview(TripRecord record) {
+        List<String> locations=TripExplore.route(record.trip);
+        section(tr("По маршруту", "Along the journey"));
+        if (locations.isEmpty()) {
+            paragraph(tr("Пока нет подтверждённой последовательности мест. Atlas не будет придумывать маршрут.",
+                    "No proven sequence of places yet. Atlas will not invent a route."));
+        } else {
+            add(body,new JourneySketchView(this,locations),0,10);
+            paragraph(tr("Схема поездки, не географическая карта. Масштаб, расстояния и время движения не рассчитаны.",
+                    "Schematic route, not a geographic map. Distances, scale and travel times are not calculated."));
+            for(int i=0;i<locations.size();i++) {
+                LinearLayout c=card();
+                add(c,text((i+1)+"  "+locations.get(i),17,INK),0,2);
+                add(body,c,0,8);
+            }
+        }
+        List<String> addresses=TripExplore.addressQueries(record.trip);
+        if(!addresses.isEmpty()) {
+            section(tr("Адреса из бронирований", "Addresses from bookings"));
+            paragraph(tr("При открытии адреса он будет передан установленному картографическому приложению.",
+                    "Opening an address shares it with the map app you choose."));
+            for(String address: addresses) {
+                LinearLayout c=card();
+                add(c,text(address,15,INK),0,8);
+                add(c,button(tr("Открыть в картах", "Open in maps"),false,()->openAddressMap(address)),0,0);
+                add(body,c,0,10);
+            }
+        }
+    }
+
+    private void openAddressMap(String address) {
+        if (state.busy || address==null || address.trim().isEmpty()) return;
+        Uri uri=Uri.parse("geo:0,0?q="+Uri.encode(address.trim()));
+        Intent intent=new Intent(Intent.ACTION_VIEW,uri);
+        try { startActivity(intent); }
+        catch(ActivityNotFoundException error) {
+            notice(tr("На телефоне нет приложения карт.","No map application is installed."),true);
+        }
+    }
+
+    private void renderDiscover(TripRecord record) {
+        section(tr("Что подходит по времени", "Things that fit your time"));
+        TripExplore.FreeWindow window=TripExplore.window(record.trip);
+        if(window==null) {
+            paragraph(tr("Для предложений нужны два надёжно определённых события и промежуток между ними.",
+                    "Atlas needs two reliably timed events and the window between them before suggesting anything."));
+            return;
+        }
+        if(window.held) {
+            paragraph(tr("Из-за изменения поездки расчёт свободного времени приостановлен. Обновите бронирования и поездку.",
+                    "A trip change has put your free time on hold. Update your bookings and refresh your trip."));
+            return;
+        }
+        if(!window.headline.isEmpty()) paragraph(window.headline);
+        if(!window.start.isEmpty() || !window.end.isEmpty())
+            add(body,text(window.day+"  "+window.start+" – "+window.end,17,INK),0,14);
+        if(window.suggestions.isEmpty()) {
+            paragraph(tr("Подходящие варианты пока не найдены.", "Nothing that fits has been found yet."));
+            return;
+        }
+        paragraph(tr("Предложения рассчитаны по данным Atlas и могут быть демонстрационными. Это не подтверждение доступности или бронирование. Проверьте актуальные часы перед посещением.",
+                "These are Atlas planning suggestions and may be demo data. They are not live availability or a booking. Check current opening hours before visiting."));
+        for(TripExplore.Suggestion suggestion:window.suggestions) {
+            LinearLayout c=card();
+            if(!suggestion.category.isEmpty())add(c,text(suggestion.category,12,MUTED),0,8);
+            add(c,serif(suggestion.name,23),0,8);
+            String visit=TripPresentation.join(" – ",suggestion.from,suggestion.to);
+            if(!visit.isEmpty())add(c,text(tr("Время: ","Visit: ")+visit,15,INK),0,6);
+            if(!suggestion.walkThere.isEmpty()||!suggestion.walkOn.isEmpty())
+                add(c,text(tr("Пешком, оценка (мин): ","Walking estimate (min): ")+
+                        TripPresentation.join(" / ",suggestion.walkThere,suggestion.walkOn),13,MUTED),0,6);
+            add(body,c,0,12);
+        }
+    }
+
+    private JSONObject statedPlan(TripRecord record, String planKey) {
+        JSONArray items=arr(record.trip,"items");
+        for(int i=0;i<items.length();i++){
+            JSONObject item=items.optJSONObject(i);
+            if(item!=null && "plan".equals(str(item,"kind")) && planKey.equals(str(item,"key")))return item;
+        }
+        return null;
+    }
+
+    /** Planning facts are guest statements, never a booking or supplier confirmation. */
+    private void addPlanActions(LinearLayout box, TripRecord record, String key) {
+        JSONObject item=statedPlan(record,key);
+        if(item==null)return;
+        JSONObject detail=item.optJSONObject("detail");
+        JSONObject planning=detail==null?null:detail.optJSONObject("planning");
+        JSONArray needs=planning==null?null:planning.optJSONArray("needs");
+        if(needs==null||needs.length()==0)return;
+        add(box,text(tr("Планирование — не бронирование", "Planning — not a booking"),12,MUTED),12,7);
+        java.util.HashSet<String> seen=new java.util.HashSet<>();
+        for(int i=0;i<needs.length();i++){
+            JSONObject need=needs.optJSONObject(i);
+            String code=str(need,"code");
+            if(code.isEmpty()||!seen.add(code))continue;
+            switch(code) {
+                case "date_unknown":
+                    add(box,button(tr("Уточнить дату", "Set date"),false,()->planInput(key,PlanAction.DATE)),4,0);break;
+                case "place_role_unknown":
+                    add(box,button(tr("Это место события или ночлега?", "Event or place to stay?"),false,()->planRole(key)),4,0);break;
+                case "overnight_stay_unknown":
+                    add(box,button(tr("Планируется ночлег?", "Will you stay overnight?"),false,()->planStay(key)),4,0);break;
+                case "arrival_origin_unknown": case "arrival_origin_unresolved":
+                    add(box,button(tr("Уточнить место отправления", "Set your starting point"),false,()->planInput(key,PlanAction.ORIGIN)),4,0);break;
+                case "arrival_time_unknown":
+                    add(box,button(tr("Уточнить время прибытия", "Set arrival time"),false,()->planInput(key,PlanAction.ARRIVAL_TIME)),4,0);break;
+                case "arrival_transport_unconfirmed":
+                    add(box,button(tr("Оценить автомобильный маршрут", "Estimate road route"),false,()->confirmRoute(key)),4,0);
+                    add(box,button(tr("Сравнить варианты транспорта", "Compare transport modes"),false,()->updatePlan(key,PlanAction.MOBILITY,null)),4,0);
+                    break;
+                case "accommodation_unconfirmed":
+                    add(box,button(tr("Добавить подтверждение отеля", "Import hotel confirmation"),false,()->showTab(IMPORT)),4,0);break;
+                default: break;
+            }
+        }
+        if(key.equals(state.mobilityPlanKey) && state.lastMobility!=null) renderMobility(box,state.lastMobility);
+        JSONObject route=detail.optJSONObject("route_plan");
+        if(route!=null) {
+            add(box,text(tr("Оценка маршрута — не заказ транспорта", "Route estimate — not a transport booking"),12,MUTED),12,7);
+            for(String field:new String[]{"leave_by_local","drive_minutes","distance_km","buffer_minutes","timezone"}){
+                Object v=route.opt(field);
+                if(v instanceof String||v instanceof Number) add(box,text(field.replace('_',' ')+": "+v,13,INK),0,5);
+            }
+        }
+    }
+
+    private void renderMobility(LinearLayout box, JSONObject comparison) {
+        JSONArray modes=comparison.optJSONArray("modes");
+        if(modes==null||modes.length()==0){add(box,text(tr("Варианты пока не получены.","No modes returned."),13,MUTED),10,0);return;}
+        add(box,text(tr("Статус провайдера ≠ подтверждённая бронь", "Provider status ≠ confirmed booking"),13,MUTED),12,7);
+        for(int i=0;i<modes.length();i++){
+            JSONObject mode=modes.optJSONObject(i);if(mode==null)continue;
+            String desc=str(mode,"mode").replace('_',' ')+": "+str(mode,"status");
+            String reason=str(mode,"reason");
+            if(!reason.isEmpty())desc+=" ("+reason+")";
+            add(box,text(desc,13,INK),0,7);
+        }
+    }
+
+    private void planRole(String key) {
+        if(!canChange())return;
+        String[] titles={tr("Место события","Event venue"),tr("Место ночлега","Accommodation"),tr("И то и другое","Both")};
+        String[] values={"venue","stay","both"};
+        new AlertDialog.Builder(this).setTitle(tr("Как используется это место?", "How will you use this place?"))
+                .setItems(titles,(d,idx)->updatePlan(key,PlanAction.ROLE,values[idx]))
+                .setNegativeButton(tr("Отмена","Cancel"),null).show();
+    }
+
+    private void planStay(String key) {
+        if(!canChange())return;
+        new AlertDialog.Builder(this).setTitle(tr("Нужен ночлег?","Do you need an overnight stay?"))
+                .setPositiveButton(tr("Да","Yes"),(d,w)->updatePlan(key,PlanAction.STAY_INTENT,true))
+                .setNeutralButton(tr("Нет","No"),(d,w)->updatePlan(key,PlanAction.STAY_INTENT,false))
+                .setNegativeButton(tr("Отмена","Cancel"),null).show();
+    }
+
+    private void planInput(String key, PlanAction action) {
+        if(!canChange())return;
+        String title=action==PlanAction.DATE?tr("Дата поездки","Trip date"):
+                action==PlanAction.ORIGIN?tr("Откуда вы отправляетесь?","Where are you coming from?"):
+                tr("Время, к которому нужно прибыть","Arrival deadline");
+        String hint=action==PlanAction.DATE?"2026-12-15":action==PlanAction.ORIGIN?tr("Город или адрес","City or address"):"18:30";
+        EditText entry=field(hint,false);
+        entry.setFilters(new InputFilter[]{new InputFilter.LengthFilter(120)});
+        LinearLayout wrap=vertical();wrap.setPadding(dp(20),dp(10),dp(20),0);add(wrap,entry,8,8);
+        new AlertDialog.Builder(this).setTitle(title).setView(wrap)
+                .setPositiveButton(tr("Сохранить","Save"),(d,w)->{
+                    String v=entry.getText().toString().trim();
+                    boolean valid=!v.isEmpty()&&v.length()<=120;
+                    if(action==PlanAction.DATE)valid=valid && v.matches("\\d{4}-\\d{2}-\\d{2}");
+                    if(action==PlanAction.ARRIVAL_TIME)valid=valid && v.matches("(?:[01]\\d|2[0-3]):[0-5]\\d");
+                    if(!valid)notice(tr("Проверьте формат: ","Check the format: ")+hint,true);
+                    else updatePlan(key,action,v);
+                }).setNegativeButton(tr("Отмена","Cancel"),null).show();
+    }
+
+    private void confirmRoute(String key) {
+        if(!canChange())return;
+        new AlertDialog.Builder(this).setTitle(tr("Оценка маршрута","Route estimate"))
+                .setMessage(tr("Для оценки Atlas отправит координаты известных пунктов в сервис маршрутизации. Это приблизительное время без учёта дорожной обстановки и не заказ транспорта.",
+                        "Atlas will send known start and destination coordinates to a route service. This is an estimate without live traffic, not a transport booking."))
+                .setPositiveButton(tr("Рассчитать","Estimate"),(d,w)->updatePlan(key,PlanAction.ROUTE,null))
+                .setNegativeButton(tr("Отмена","Cancel"),null).show();
+    }
+
+    private void updatePlan(String key, PlanAction action, Object value) {
+        if(!canChange())return;
+        TripRecord record=current();if(record==null)return;
+        final AtlasApi api=api();final TripStore store=state.store;
+        state.planMutation=true;
+        work(tr("Обновляем план…","Updating plan…"),true,
+            ()->saveResponse(store,record.label,api.updatePlan(record.session,key,action,value)),
+            (s,saved)->{
+                applySaved(s,saved);
+                if(action==PlanAction.MOBILITY){s.lastMobility=saved.mobility;s.mobilityPlanKey=key;}
+                s.tab=TRIP;
+                s.notice=tr(s,"Ответ сохранён. План не является подтверждённой бронью.",
+                        "Your answer was saved. A plan is not a confirmed booking.");
+            });
+    }
+
+    private void showBooking(TripPresentation.Booking booking) {
+        LinearLayout content=vertical(); content.setPadding(dp(24),dp(12),dp(24),dp(12));
+        for (TripPresentation.Row row:booking.facts) {
+            add(content,text(row.label,12,MUTED),10,3);
+            TextView value=text(row.value,16,INK);
+            value.setTextIsSelectable(true);
+            add(content,value,0,6);
+        }
+        ScrollView scroller=new ScrollView(this); scroller.addView(content);
+        new AlertDialog.Builder(this).setTitle(booking.title).setView(scroller)
+                .setPositiveButton(tr("Закрыть", "Close"),null).show();
+    }
+
+    private void renderImport() {
+        eyebrow(tr("ИМПОРТ", "IMPORT"));
+        heading(tr("Добавьте\nбронирование.", "Add a\nbooking."));
+        TripRecord target=current();
+        paragraph(target==null?tr("Будет создана новая поездка.","A new trip will be created."):
+                tr("Добавляем в поездку: ","Adding to: ")+target.label);
+        if (target==null) {
+            label(tr("Название поездки", "Trip name"));
+            EditText name=field(tr("Например, Узбекистан", "For example, Uzbekistan"),false);
+            name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(80)});
+            name.setText(state.newTripLabel);
+            watch(name,value -> state.newTripLabel=value);
+            add(body,name,0,16);
+        }
+        label(tr("Текст подтверждения", "Confirmation text"));
+        EditText input=field(tr("Вставьте письмо с билетом или бронью отеля…", "Paste your flight or hotel confirmation…"),true);
+        input.setMinLines(6); input.setMaxLines(12);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(MAX_TEXT_CHARS)});
+        input.setText(state.importText);
+        watch(input,value -> state.importText=value);
+        add(body,input,0,14);
+        add(body,button(tr("Импортировать текст", "Import text"),true,() -> confirmImport(false)),0,20);
+        LinearLayout pdf=card();
+        add(pdf,serif(tr("Или загрузите PDF", "Or choose a PDF"),23),0,8);
+        add(pdf,text(tr("До 5 МБ, до 20 страниц. Нужен текстовый слой; фотографии и сканы пока не распознаются.",
+                "Up to 5 MB and 20 pages. A text layer is required; photos and scans are not recognised yet."),14,MUTED),0,12);
+        if (state.pdfUri!=null) {
+            add(pdf,text(state.pdfName.isEmpty()?tr("Выбран PDF", "PDF selected"):state.pdfName,15,INK),0,10);
+            add(pdf,button(tr("Импортировать PDF", "Import PDF"),true,() -> confirmImport(true)),0,8);
+        }
+        add(pdf,button(tr("Выбрать PDF", "Choose PDF"),false,this::choosePdf),0,0);
+        add(body,pdf,0,18);
+        paragraph(tr("Выбранный текст или PDF отправляется на сервер Atlas только после вашего подтверждения. Само приложение не читает почту и другие файлы.",
+                "The selected text or PDF is sent to Atlas only after you confirm. This app does not read your mailbox or other files."));
+    }
+
+    private void choosePdf() {
+        if (!canChange()) return;
+        Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/pdf");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try { startActivityForResult(intent,PDF_REQUEST); }
+        catch (ActivityNotFoundException error) { notice(tr("На устройстве не найден выбор файлов.","No file picker is available on this device."),true); }
+    }
+
+    @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
+        super.onActivityResult(requestCode,resultCode,data);
+        if (requestCode!=PDF_REQUEST || resultCode!=RESULT_OK || data==null || data.getData()==null) return;
+        Uri uri=data.getData();
+        if (!"content".equalsIgnoreCase(uri.getScheme())) {
+            notice(tr("Выберите PDF через системный список файлов.","Choose a PDF using the system file picker."),true);
+            return;
+        }
+        setPdf(uri);
+    }
+
+    private void setPdf(Uri uri) {
+        if (state.busy || state.pendingSave!=null) return;
+        state.pdfUri=uri;
+        state.pdfName=tr("PDF выбран", "PDF selected");
+        state.tab=IMPORT;
+        Context app=getApplicationContext();
+        work(tr("Читаем название файла…", "Reading file name…"),false,() -> documentName(app,uri),(s,name) -> {
+            s.pdfName=name;
+            s.notice=tr(s,"PDF выбран. Нажмите «Импортировать PDF», чтобы отправить его в Atlas.","PDF selected. Tap Import PDF to send it to Atlas.");
+        });
+    }
+
+    private static String documentName(Context context,Uri uri) {
+        try (Cursor cursor=context.getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)) {
+            if (cursor!=null && cursor.moveToFirst()) {
+                String value=cursor.getString(0);
+                if (value!=null) return value.replaceAll("[\\r\\n\\t]"," ").substring(0,Math.min(value.length(),120));
+            }
+        } catch (RuntimeException ignored) { /* An untrusted provider cannot prevent the import screen opening. */ }
+        return "PDF";
+    }
+
+    private static byte[] readPdf(Context context,Uri uri) throws IOException {
+        if (uri==null || !"content".equalsIgnoreCase(uri.getScheme())) throw new IOException("invalid_document_uri");
+        try (InputStream stream=context.getContentResolver().openInputStream(uri)) {
+            if (stream==null) throw new IOException("document_unavailable");
+            ByteArrayOutputStream output=new ByteArrayOutputStream();
+            byte[] buffer=new byte[16384]; int read;
+            while ((read=stream.read(buffer))!=-1) {
+                if (output.size()+read>MAX_PDF) throw new IOException("pdf_too_large");
+                output.write(buffer,0,read);
+            }
+            byte[] bytes=output.toByteArray();
+            if (bytes.length<5 || bytes[0]!='%' || bytes[1]!='P' || bytes[2]!='D' || bytes[3]!='F' || bytes[4]!='-') throw new IOException("not_a_pdf");
+            return bytes;
+        } catch (SecurityException error) { throw new IOException("document_permission_expired",error); }
+    }
+
+    private void confirmImport(boolean pdf) {
+        if (!canChange()) return;
+        if (pdf && state.pdfUri==null) { choosePdf(); return; }
+        if (!pdf && state.importText.trim().isEmpty()) {
+            notice(tr("Сначала вставьте текст подтверждения.","Paste the confirmation text first."),true); return;
+        }
+        if (state.uncertainImport) {
+            TripRecord trip=current();
+            String message=trip!=null?tr("Предыдущая отправка могла пройти. Обновите поездку, чтобы проверить результат перед повторной отправкой.",
+                    "The previous upload may have succeeded. Refresh this trip to check before sending again."):
+                    tr("Предыдущая отправка могла создать поездку, но ключ доступа не был получен. Повторная отправка может создать отдельную поездку.",
+                            "The previous upload may have created a trip, but its access key was not received. Sending again may create another trip.");
+            AlertDialog.Builder warning=new AlertDialog.Builder(this).setTitle(tr("Результат не подтверждён","Result not confirmed")).setMessage(message)
+                    .setNegativeButton(tr("Отмена","Cancel"),null);
+            if (trip!=null) warning.setPositiveButton(tr("Обновить","Refresh"),(d,w)->refreshTrip());
+            else warning.setPositiveButton(tr("Продолжить","Continue"),(d,w)->{state.uncertainImport=false;confirmImport(pdf);});
+            warning.show(); return;
+        }
+        TripRecord target=current();
+        String destination=target==null?tr("новую поездку","a new trip"):target.label;
+        String message=tr("Отправить ","Send ")+(pdf?tr("выбранный PDF","the selected PDF"):tr("вставленный текст","the pasted text"))+
+                tr(" на сервер Atlas и добавить бронирования в "," to Atlas and add bookings to ")+destination+"?";
+        new AlertDialog.Builder(this).setTitle(tr("Импорт бронирования","Import booking")).setMessage(message)
+                .setNegativeButton(tr("Отмена","Cancel"),null)
+                .setPositiveButton(tr("Отправить","Send"),(d,w)->performImport(pdf)).show();
+    }
+
+    private void performImport(boolean pdf) {
+        if (!canChange()) return;
+        TripRecord target=current();
+        String session=target==null?null:target.session;
+        String label=target==null?state.newTripLabel.trim():target.label;
+        if (label.isEmpty()) label=tr("Моя поездка","My trip");
+        final String savedLabel=label;
+        final String input=state.importText;
+        final Uri uri=state.pdfUri;
+        final AtlasApi api=api();
+        final TripStore store=state.store;
+        final Context app=getApplicationContext();
+        state.uncertainSession=session;
+        work(tr("Распознаём бронирование…","Reading your booking…"),true,()->{
+            AtlasApi.Result result=pdf?api.importPdf(session,readPdf(app,uri)):api.importText(session,input);
+            return saveResponse(store,savedLabel,result);
+        },(s,saved)->{
+            applySaved(s,saved);
+            s.importText="";s.pdfUri=null;s.pdfName="";s.newTripLabel="";
+            s.tab=TRIP;
+            int count=saved.outcomes==null?0:saved.outcomes.length();
+            s.notice=tr(s,"Подтверждение обработано. Результат сохранён на телефоне.","Confirmation processed. The result is saved on this phone.")+
+                    (count>1?tr(s," Записей: "," Entries: ")+count:"");
+        });
+    }
+
+    private void readIncoming(Intent intent) {
+        if (state==null || intent==null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
+        try {
+            String type=intent.getType();
+            Incoming incoming=null;
+            if ("text/plain".equals(type)) {
+                CharSequence text=intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+                if (text!=null && text.length()>0 && text.length()<=MAX_TEXT_CHARS) incoming=new Incoming(text.toString(),null);
+                else if (text!=null) notice(tr("Этот текст слишком длинный. Выберите часть с подтверждением бронирования.","This text is too long. Select the booking confirmation section."),true);
+            } else if ("application/pdf".equals(type)) {
+                Uri uri;
+                if (Build.VERSION.SDK_INT>=33) uri=intent.getParcelableExtra(Intent.EXTRA_STREAM,Uri.class);
+                else uri=intent.getParcelableExtra(Intent.EXTRA_STREAM);
+                if (uri==null && intent.getClipData()!=null && intent.getClipData().getItemCount()==1) uri=intent.getClipData().getItemAt(0).getUri();
+                if (uri!=null && "content".equalsIgnoreCase(uri.getScheme())) incoming=new Incoming(null,uri);
+            }
+            setIntent(new Intent(Intent.ACTION_MAIN));
+            if (incoming!=null) {
+                if (state.busy || !state.welcomeCompleted) state.queuedIncoming=incoming;
+                else offerIncoming(incoming);
+            }
+        } catch (RuntimeException error) {
+            notice(tr("Не удалось прочитать переданный файл или текст. Выберите его из приложения.","The shared file or text could not be read. Select it from inside Atlas."),true);
+        }
+    }
+
+    private void offerIncoming(Incoming incoming) {
+        if (state.pendingSave!=null) {
+            state.queuedIncoming=incoming;
+            return;
+        }
+        Runnable apply=()->{
+            state.tab=IMPORT;
+            if (incoming.pdf!=null) {state.importText="";setPdf(incoming.pdf);}
+            else {
+                state.pdfUri=null;state.pdfName="";state.importText=incoming.text;
+                state.notice=tr("Текст подготовлен. Проверьте поездку и подтвердите отправку.","Text is ready. Check the destination trip and confirm the upload.");
+                state.noticeError=false;redraw();
+            }
+        };
+        if (!state.importText.trim().isEmpty() || state.pdfUri!=null) {
+            new AlertDialog.Builder(this).setTitle(tr("Заменить черновик импорта?","Replace the import draft?"))
+                    .setMessage(tr("В Atlas уже подготовлен текст или PDF. Новый документ заменит его; ничего не будет отправлено автоматически.",
+                            "Atlas already has a text or PDF ready. The new document will replace it; nothing is sent automatically."))
+                    .setNegativeButton(tr("Отмена","Cancel"),null)
+                    .setPositiveButton(tr("Заменить","Replace"),(d,w)->apply.run()).show();
+        } else apply.run();
+    }
+
+    private void renderSettings() {
+        eyebrow(tr("НАСТРОЙКИ","SETTINGS"));
+        heading(tr("Ваш Atlas.","Your Atlas."));
+        section(tr("Язык","Language"));
+        LinearLayout languages=horizontal();
+        Button russian=button("Русский",ru(),()->changeLanguage("ru"));
+        Button english=button("English",!ru(),()->changeLanguage("en"));
+        languages.addView(russian,new LinearLayout.LayoutParams(0,dp(48),1));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMarginStart(dp(10));languages.addView(english,lp);
+        add(body,languages,0,24);
+        section(tr("Поездки на этом телефоне","Trips on this phone"));
+        paragraph(tr("Сохранено поездок: ","Saved trips: ")+state.trips.size());
+        add(body,button(tr("Выбрать поездку","Choose trip"),false,this::showTripChooser),0,10);
+        add(body,button(tr("Восстановить по ключу доступа","Restore with an access key"),false,this::restoreTrip),0,20);
+        paragraph(tr("Ключ открывает доступ к поездке. Восстановление доступно, если он у вас уже есть. Поездки из веб-версии не переносятся автоматически.",
+                "An access key unlocks a trip. Restore is available if you already have its key. Trips from the web version do not transfer automatically."));
+        TripRecord record=current();
+        if (record!=null) {
+            section(tr("Текущая поездка","Current trip"));
+            paragraph(record.label);
+            add(body,button(tr("Удалить поездку","Delete trip"),false,this::deleteTrip),0,14);
+        }
+        section(tr("О приложении","About"));
+        paragraph(tr("Atlas хранит зашифрованную копию поездок на устройстве. Импорт и обновление используют сервер Atlas. Изменения бронирований не проверяются автоматически.",
+                "Atlas stores an encrypted copy of trips on this device. Importing and refreshing use the Atlas server. Booking changes are not checked automatically."));
+        add(body,button(tr("Политика конфиденциальности","Privacy policy"),false,()->openExternal("https://atlas.korsakovgroup.com/privacy")),8,10);
+        add(body,button(tr("Написать в поддержку","Contact support"),false,()->openExternal("mailto:yuri@korsakovgroup.com")),0,18);
+        String version="";
+        try { version=getPackageManager().getPackageInfo(getPackageName(),0).versionName; } catch (Exception ignored) {}
+        paragraph("Korsakov Atlas"+(version==null||version.isEmpty()?"":" · "+version));
+    }
+
+    private void changeLanguage(String language) {
+        if (state.busy) return;
+        if (!state.prefs.edit().putString("language",language).commit()) {
+            notice(tr("Не удалось сохранить выбор языка.","Could not save your language choice."),true);
+            return;
+        }
+        state.language=language;
+        state.notice=tr("Язык интерфейса изменён. Обновите поездку, чтобы получить тексты сервера на русском.",
+                "Interface language changed. Refresh a trip to receive server text in English.");
+        state.noticeError=false;redraw();
+    }
+
+    private void restoreTrip() {
+        if (!canChange()) return;
+        LinearLayout fields=vertical(); fields.setPadding(dp(24),dp(8),dp(24),0);
+        EditText label=field(tr("Название поездки","Trip name"),false);
+        label.setFilters(new InputFilter[]{new InputFilter.LengthFilter(80)});
+        add(fields,label,0,12);
+        EditText key=field(tr("Ключ доступа","Access key"),false);
+        key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        key.setFilters(new InputFilter[]{new InputFilter.LengthFilter(2048)});
+        if (Build.VERSION.SDK_INT>=26) key.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        key.setSaveEnabled(false);
+        add(fields,key,0,8);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Восстановить поездку","Restore trip")).setView(fields)
+                .setNegativeButton(tr("Отмена","Cancel"),null).setPositiveButton(tr("Открыть","Open"),null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String session=key.getText().toString().trim();
+            if (session.isEmpty()) {key.setError(tr("Введите ключ","Enter an access key"));return;}
+            String title=label.getText().toString().trim();
+            if (title.isEmpty()) title=tr("Восстановленная поездка","Restored trip");
+            final String savedTitle=title;
+            key.setText("");dialog.dismiss();
+            AtlasApi api=api();TripStore store=state.store;
+            work(tr("Проверяем доступ…","Checking access…"),false,()->saveResponse(store,savedTitle,api.getTrip(session)),(s,saved)->{
+                applySaved(s,saved);s.tab=TRIP;s.notice=tr(s,"Поездка открыта и сохранена на телефоне.","Trip opened and saved on this phone.");
+            });
+        }));
+        dialog.show();
+    }
+
+    private void deleteTrip() {
+        TripRecord record=current();
+        if (record==null || !canChange()) return;
+        new AlertDialog.Builder(this).setTitle(tr("Удалить поездку?","Delete this trip?"))
+                .setMessage(record.label+"\n\n"+tr("Atlas получит запрос на удаление поездки и закроет доступ по её ключу. Копия на этом телефоне будет удалена. Сведения о транзакциях у поставщиков могут сохраняться, если такие транзакции были. Это не отменяет билеты и бронирования у поставщиков.",
+                        "Atlas will receive a request to delete this trip and revoke its access key. The saved copy on this phone will be removed. Provider transaction records, if any, may be retained. This does not cancel tickets or bookings with providers."))
+                .setNegativeButton(tr("Оставить","Keep"),null)
+                .setPositiveButton(tr("Удалить поездку","Delete trip"),(d,w)->{
+                    AtlasApi api=api();TripStore store=state.store;
+                    work(tr("Удаляем поездку…","Deleting trip…"),false,()->{
+                        api.deleteTrip(record.session);
+                        store.remove(record.id);
+                        return store.list();
+                    },(s,records)->{
+                        s.trips=records;select(s,records.isEmpty()?null:records.get(0).id);
+                        s.tab=TODAY;s.notice=tr(s,"Доступ к поездке закрыт, копия с этого телефона удалена.","Trip access revoked and the saved copy removed from this phone.");
+                    });
+                }).show();
+    }
+
+    private void showTripChooser() {
+        if (!canChange()) return;
+        List<TripRecord> records=new ArrayList<>(state.trips);
+        String[] names=new String[records.size()+1];
+        for (int i=0;i<records.size();i++) names[i]=records.get(i).label;
+        names[names.length-1]=tr("＋ Новая поездка","＋ New trip");
+        new AlertDialog.Builder(this).setTitle(tr("Ваши поездки","Your trips"))
+                .setItems(names,(d,which)->{
+                    if (which==records.size()) newTrip();
+                    else {select(state,records.get(which).id);state.tab=TRIP;state.notice="";state.lastMobility=null;state.mobilityPlanKey=null;redraw();}
+                }).setNegativeButton(tr("Закрыть","Close"),null).show();
+    }
+
+    private void newTrip() {
+        if (!canChange()) return;
+        select(state,null);state.tab=IMPORT;state.notice="";state.lastMobility=null;state.mobilityPlanKey=null;
+        state.uncertainImport=false;state.uncertainSession=null;
+        redraw();
+    }
+
+    private boolean canChange() {
+        if (state.busy || !state.loaded) return false;
+        if (state.uncertainPlan) {notice(tr("Сначала обновите поездку: предыдущий ответ сервера был потерян.","Refresh the trip first: the previous server response was lost."),true);return false;}
+        if (state.pendingSave!=null) {notice(tr("Сначала сохраните полученную поездку на телефон.","Save the received trip to this phone first."),true);return false;}
+        return true;
+    }
+
+    private void showTab(int tab) {
+        if (state.busy) return;
+        state.tab=tab;state.notice="";redraw();
+    }
+
+    private void notice(String message,boolean error) {
+        state.notice=message;state.noticeError=error;redraw();
+    }
+
+    private void openExternal(String address) {
+        if (state.busy) return;
+        try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(address))); }
+        catch (ActivityNotFoundException error) {notice(tr("На устройстве нет приложения для открытия этой ссылки.","No app is available to open this link."),true);}
+    }
+
+    private void addNavigation() {
+        navBar=horizontal();navBar.setPadding(dp(6),dp(7),dp(6),dp(7));
+        navBar.setBackground(shape(SURFACE,26,LINE));
+        int[] tabs={TODAY,TRIP,IMPORT,EXPLORE,SETTINGS};
+        String[] labels={tr("Сегодня","Today"),tr("Поездка","Trip"),tr("Импорт","Import"),tr("Обзор","Explore"),tr("Настройки","Settings")};
+        for (int i=0;i<tabs.length;i++) {
+            final int tab=tabs[i];
+            LinearLayout cell=vertical();cell.setGravity(Gravity.CENTER);
+            cell.setPadding(dp(2),dp(8),dp(2),dp(6));
+            cell.setBackground(new RippleDrawable(ColorStateList.valueOf(LINE),shape(state.tab==tab?SELECTED:SURFACE,20,Color.TRANSPARENT),null));
+            cell.setClickable(true);cell.setFocusable(true);cell.setEnabled(!state.busy);
+            cell.setAlpha(state.busy?0.55f:1f);cell.setContentDescription(labels[i]);
+            cell.setOnClickListener(v->showTab(tab));
+            cell.addView(new AtlasIcon(this,tab,state.tab==tab?INK:MUTED),new LinearLayout.LayoutParams(dp(23),dp(23)));
+            TextView label=text(labels[i],10,state.tab==tab?INK:MUTED);label.setGravity(Gravity.CENTER);
+            add(cell,label,4,0);
+            navBar.addView(cell,new LinearLayout.LayoutParams(0,-2,1));
+        }
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(dp(14),dp(6),dp(14),dp(12));
+        root.addView(navBar,p);
+    }
+
+    private LinearLayout vertical() {LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
+    private LinearLayout horizontal() {LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.HORIZONTAL);v.setGravity(Gravity.CENTER_VERTICAL);return v;}
+    private GradientDrawable shape(int color,int radius,int border) {
+        GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));
+        if (border!=Color.TRANSPARENT) d.setStroke(dp(1),border);
+        return d;
+    }
+    private LinearLayout card() {LinearLayout c=vertical();c.setPadding(dp(18),dp(18),dp(18),dp(18));c.setBackground(shape(SURFACE,20,LINE));return c;}
+    private TextView text(String value,float size,int color) {
+        TextView v=new TextView(this);v.setText(value);v.setTextSize(size);v.setTextColor(color);
+        v.setLineSpacing(dp(3),1);v.setIncludeFontPadding(false);return v;
+    }
+    private TextView serif(String value,int size) {TextView t=text(value,size,INK);t.setTypeface(Typeface.create("serif",Typeface.NORMAL));return t;}
+    private void heading(String value) {add(body,serif(value,33),0,18);}
+    private void eyebrow(String value) {TextView v=text(value,11,MUTED);v.setLetterSpacing(.13f);v.setTypeface(Typeface.DEFAULT,Typeface.BOLD);add(body,v,0,14);}
+    private void paragraph(String value) {add(body,text(value,15,MUTED),0,15);}
+    private void section(String value) {add(body,serif(value,24),18,15);}
+    private void label(String value) {add(body,text(value,13,INK),0,8);}
+    private void add(LinearLayout parent,View child,int top,int bottom) {
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,dp(top),0,dp(bottom));parent.addView(child,p);
+    }
+    private Button button(String title,boolean primary,Runnable action) {
+        Button b=new Button(this);b.setText(title);b.setTextSize(15);b.setTextColor(primary?SURFACE:INK);
+        b.setAllCaps(false);b.setTypeface(Typeface.DEFAULT,Typeface.NORMAL);b.setMinHeight(dp(50));b.setMinimumHeight(dp(50));
+        b.setPadding(dp(16),dp(10),dp(16),dp(10));b.setStateListAnimator(null);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(primary?0x557a979e:LINE),shape(primary?INK:SURFACE,14,primary?Color.TRANSPARENT:LINE),null));
+        b.setEnabled(state==null||!state.busy);b.setAlpha(b.isEnabled()?1f:.55f);b.setOnClickListener(v->action.run());return b;
+    }
+    private EditText field(String hint,boolean multiline) {
+        EditText v=new EditText(this);v.setTextSize(16);v.setTextColor(INK);v.setHintTextColor(MUTED);v.setHint(hint);
+        v.setPadding(dp(15),dp(14),dp(15),dp(14));v.setGravity(Gravity.TOP|Gravity.START);
+        v.setInputType(InputType.TYPE_CLASS_TEXT|(multiline?InputType.TYPE_TEXT_FLAG_MULTI_LINE:InputType.TYPE_TEXT_FLAG_CAP_SENTENCES));
+        v.setSingleLine(!multiline);v.setBackground(shape(SURFACE,14,LINE));v.setEnabled(!state.busy);
+        v.setSaveEnabled(false);
+        if (Build.VERSION.SDK_INT>=26) v.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        return v;
+    }
+    private interface Changed {void value(String value);}
+    private void watch(EditText field,Changed changed) {
+        field.addTextChangedListener(new TextWatcher(){
+            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            @Override public void onTextChanged(CharSequence s,int start,int before,int count){changed.value(s.toString());}
+            @Override public void afterTextChanged(Editable e){}
+        });
+    }
+    private void showStorageFailure() {
+        LinearLayout view=new LinearLayout(this);view.setOrientation(LinearLayout.VERTICAL);view.setPadding(dp(24),dp(80),dp(24),dp(24));view.setBackgroundColor(BACKGROUND);
+        view.addView(text("Atlas",32,INK));
+        view.addView(text("Не удалось открыть защищённое хранилище. Проверьте блокировку экрана и свободное место, затем откройте Atlas снова.\n\nSecure storage could not be opened. Check your screen lock and free space, then open Atlas again.",16,ERROR));
+        setContentView(view);
+    }
+}

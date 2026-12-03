@@ -1,3 +1,4 @@
+import { t } from "@/lib/atlas/i18n";
 import { ExternalLink } from "lucide-react";
 import { RevenueOutboundLink } from "./RevenueOutboundLink";
 
@@ -63,33 +64,33 @@ export function configuredRevenueOffers(): RevenueOffer[] {
   }> = [
     {
       id: "kiwitaxi",
-      title: "Check transfer prices",
+      title: t("Check transfer prices"),
       description:
-        "Continue to Kiwitaxi to check current transfer availability and pricing.",
+        t("Continue to Kiwitaxi to check current transfer availability and pricing."),
       raw: revenueEnv("VITE_ATLAS_AFFILIATE_KIWITAXI_URL"),
       affiliate: true,
     },
     {
       id: "discovercars",
-      title: "Compare rental cars",
+      title: t("Compare rental cars"),
       description:
-        "Continue to DiscoverCars to compare current rental-car offers.",
+        t("Continue to DiscoverCars to compare current rental-car offers."),
       raw: revenueEnv("VITE_ATLAS_AFFILIATE_DISCOVERCARS_URL"),
       affiliate: true,
     },
     {
       id: "viator",
-      title: "Find experiences",
+      title: t("Find experiences"),
       description:
-        "Continue to Viator to browse tours, tickets and activities.",
+        t("Continue to Viator to browse tours, tickets and activities."),
       raw: revenueEnv("VITE_ATLAS_AFFILIATE_VIATOR_URL"),
       affiliate: true,
     },
     {
       id: "concierge",
-      title: "Ask Atlas Concierge",
+      title: t("Ask Atlas Concierge"),
       description:
-        "Get a personal trip review and booking-support session.",
+        t("Get a personal trip review and booking-support session."),
       raw: revenueEnv("VITE_ATLAS_CONCIERGE_URL"),
       affiliate: false,
     },
@@ -172,14 +173,10 @@ export function RevenuePanel() {
   return (
     <div className="surface p-5">
       <p className="eyebrow">
-        Continue with a partner
-      </p>
+        {t(" Continue with a partner ")}</p>
 
       <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
-        Atlas can hand you off to external services for live prices,
-        availability and booking. The partner site is authoritative for
-        anything you buy there.
-      </p>
+        {t(" Atlas can hand you off to external services for live prices, availability and booking. The partner site is authoritative for anything you buy there. ")}</p>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         {offers.map((offer) => (
@@ -213,10 +210,7 @@ export function RevenuePanel() {
 
       {hasAffiliate && (
         <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
-          Atlas may earn a commission if you book through an affiliate link.
-          This does not change the price Atlas displays because Atlas does not
-          set or confirm the partner&apos;s live price.
-        </p>
+          {t(" Atlas may earn a commission if you book through an affiliate link. This does not change the price Atlas displays because Atlas does not set or confirm the partner's live price. ")}</p>
       )}
     </div>
   );

@@ -1,4 +1,5 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { t } from "@/lib/atlas/i18n";
+import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Timeline } from "@/components/atlas/Timeline";
@@ -6,6 +7,7 @@ import { Wordmark } from "@/components/atlas/AppShell";
 import { demoStory } from "@/lib/atlas/demo-data";
 
 export const Route = createFileRoute("/demo")({
+  beforeLoad: () => { if (import.meta.env.PROD) throw notFound(); },
   head: () => ({
     meta: [
       { title: "The 90-second story — Korsakov Atlas" },
@@ -35,10 +37,10 @@ function Demo() {
       </div>
       <div className="mt-8"><Timeline items={s.items} /></div>
       <div className="sticky bottom-4 mt-10 flex gap-2">
-        <Button variant="outline" disabled={i === 0} onClick={() => setI(i - 1)}>Back</Button>
+        <Button variant="outline" disabled={i === 0} onClick={() => setI(i - 1)}>{t("Back")}</Button>
         {last
-          ? <Button className="flex-1" asChild><Link to="/">Open Atlas</Link></Button>
-          : <Button className="flex-1" onClick={() => setI(i + 1)}>{s.cta ?? "Continue"}</Button>}
+          ? <Button className="flex-1" asChild><Link to="/">{t("Open Atlas")}</Link></Button>
+          : <Button className="flex-1" onClick={() => setI(i + 1)}>{s.cta ?? t("Continue")}</Button>}
       </div>
     </div>
   );

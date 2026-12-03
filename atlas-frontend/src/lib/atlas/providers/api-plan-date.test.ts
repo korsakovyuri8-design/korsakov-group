@@ -9,13 +9,13 @@ import {
 import { ApiAtlasProvider } from "./api";
 
 afterEach(() => {
-  window.sessionStorage.clear();
+  window.localStorage.clear();
   vi.unstubAllGlobals();
 });
 
 describe("Atlas plan date clarification", () => {
   it("sends a date answer to Python Atlas", async () => {
-    window.sessionStorage.setItem(
+    window.localStorage.setItem(
       "atlas.session",
       "session-test",
     );

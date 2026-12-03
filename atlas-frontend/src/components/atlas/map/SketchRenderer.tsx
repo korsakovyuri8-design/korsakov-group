@@ -1,3 +1,4 @@
+import { t } from "@/lib/atlas/i18n";
 // DESIGN PLACEHOLDER — illustrative, not geographic. Uses place.sketch positions.
 // If Atlas has no resolved geographic/map evidence, never imply a location.
 import { MapPin } from "lucide-react";
@@ -17,14 +18,13 @@ export function SketchRenderer({ places, path = [], selectedId, className }: Map
           className,
         )}
         role="img"
-        aria-label="Location not resolved yet"
+        aria-label={t("Location not resolved yet")}
       >
         <div className="max-w-64 px-6 text-center">
           <MapPin className="mx-auto size-5 text-muted-foreground" />
-          <p className="font-display mt-3 text-xl">Location not resolved yet.</p>
+          <p className="font-display mt-3 text-xl">{t("Location not resolved yet.")}</p>
           <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-            Atlas will map this trip after a place is geographically established.
-          </p>
+            {t(" Atlas will map this trip after a place is geographically established. ")}</p>
         </div>
       </div>
     );
@@ -38,7 +38,7 @@ export function SketchRenderer({ places, path = [], selectedId, className }: Map
     <div
       className={cn("relative overflow-hidden rounded-2xl bg-sea-soft", className)}
       role="img"
-      aria-label="Illustrative map of the resolved trip area"
+      aria-label={t("Illustrative map of the resolved trip area")}
     >
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 size-full">
         <path d="M0 0 H100 V18 C80 22 76 10 62 16 C50 22 40 12 28 20 C16 28 10 18 0 24 Z" className="fill-stone" />
@@ -58,8 +58,7 @@ export function SketchRenderer({ places, path = [], selectedId, className }: Map
 
       <span className="eyebrow absolute left-3 top-3">Boka Kotorska</span>
       <span className="absolute right-3 top-3 rounded-full bg-card/80 px-2 py-0.5 text-[0.62rem] text-muted-foreground">
-        Illustrative map
-      </span>
+        {t(" Illustrative map ")}</span>
 
       {places.filter((p) => p.sketch).map((p) => (
         <div

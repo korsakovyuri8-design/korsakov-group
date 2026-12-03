@@ -18,6 +18,8 @@ describe("App routing", () => {
 
   it("keeps public marketing routes outside the live session shell", () => {
     expect(isAtlasPublicRoute("/demo")).toBe(true);
+    expect(isAtlasPublicRoute("/privacy")).toBe(true);
+    expect(isAtlasPublicRoute("/privacy/")).toBe(true);
     expect(
       isAtlasPublicRoute("/transfer/podgorica-kotor"),
     ).toBe(true);
@@ -34,6 +36,9 @@ describe("App routing", () => {
     expect(router.state.matches.at(-1)?.status).toBe("success");
     expect(privateQuery).not.toHaveBeenCalled();
     await router.navigate({ to: "/transfer/$slug", params: { slug: "tashkent-airport-samarkand" } });
+    expect(privateQuery).not.toHaveBeenCalled();
+    await router.navigate({ to: "/privacy", search: { lang: "ru" } });
+    expect(router.state.matches.at(-1)?.status).toBe("success");
     expect(privateQuery).not.toHaveBeenCalled();
     queryClient.clear();
   });

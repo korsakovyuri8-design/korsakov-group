@@ -21,11 +21,16 @@ from app.journey import ingest
 MAX_DOCUMENT_BYTES = 150 * 1024
 BOOKING_KINDS = ("airline_email", "hotel_email", "restaurant_email", "transfer_email")   # never guest chat
 _HEADER = re.compile(r"^(Message-ID|From|To|Subject|Date|Received|Return-Path|MIME-Version|Content-Type):", re.I)
+_RESERVED_SEGMENT = re.compile(r"^X-Atlas-Segment\s*:", re.I | re.M)
 _LOOKS_HTML = re.compile(r"<\s*(html|body|div|p|br|table|tr|td|span|h[1-6]|li)\b", re.I)
 
 
 class TooLarge(ValueError):
     pass
+
+
+class UnreadableDocument(ValueError):
+    """A public document cannot be imported completely and deterministically."""
 
 
 class _Text(HTMLParser):
@@ -67,15 +72,38 @@ def to_text(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip() + "\n"
 
 
-def prepare(text: str) -> str:
-    """The document as Atlas stores it. Raises TooLarge."""
+def prepare(text: str, *, force_body: bool = False) -> str:
+    """A public document, before recognition. Raises TooLarge or UnreadableDocument."""
     if len(text.encode("utf-8")) > MAX_DOCUMENT_BYTES:
         raise TooLarge
     clean = to_text(text)
+    # Only the trusted splitter may select a segment. An outer mail header
+    # supplied by a caller must not turn a three-flight ticket into one flight.
+    if _RESERVED_SEGMENT.search(clean):
+        raise UnreadableDocument("reserved_segment_header")
     first = next((line for line in clean.split("\n") if line.strip()), "")
-    if not _HEADER.match(first):                 # a pasted body: the parsers read after the header block
+    if force_body or not _HEADER.match(first):   # PDFs are body text even if a printed mail starts with From:
         clean = "X-Atlas-Import: pasted\n\n" + clean
     return clean
+
+
+def split(raw: str, kind: str | None) -> list[str]:
+    """One document copy per booking. An e-ticket usually states several flights (a connection,
+    a return leg) while the Journey pipeline imports one booking per document; each copy carries
+    an `X-Atlas-Segment: i/n` header line that tells the parser which flight it stands for.
+    Every other document is returned as it is."""
+    if kind != "airline_email":
+        return [raw]
+    from app.journey.parsers import realworld
+    try:
+        parts = realworld.split_flights(raw)
+    except Exception:
+        # Falling back to the unmarked document silently imports its first
+        # flight only. Refuse the whole document instead.
+        raise UnreadableDocument("document_split_failed") from None
+    if not parts:
+        raise UnreadableDocument("document_has_no_segments")
+    return parts
 
 
 def recognise(raw: str) -> str | None:

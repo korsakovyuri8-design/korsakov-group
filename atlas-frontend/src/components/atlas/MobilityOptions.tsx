@@ -1,3 +1,4 @@
+import { t } from "@/lib/atlas/i18n";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { TransferChangePanel } from "./TransferChangePanel";
@@ -55,18 +56,18 @@ function statusText(
   reason: string,
 ) {
   if (status === "available") {
-    return "Available";
+    return t("Available");
   }
 
   if (status === "needs_details") {
-    return "More details required";
+    return t("More details required");
   }
 
   if (reason === "not_offered") {
-    return "No connected provider yet";
+    return t("No connected provider yet");
   }
 
-  return "Not available through Atlas yet";
+  return t("Not available through Atlas yet");
 }
 
 export function MobilityOptions({
@@ -138,7 +139,7 @@ export function MobilityOptions({
           setError(
             e instanceof Error
               ? e.message
-              : "Atlas couldn't restore the current transfer offer.",
+              : t("Atlas couldn't restore the current transfer offer."),
           );
         }
       });
@@ -217,7 +218,7 @@ export function MobilityOptions({
       }
     } catch {
       setError(
-        "Atlas couldn't compare transport options right now.",
+        t("Atlas couldn't compare transport options right now."),
       );
     } finally {
       setBusy(null);
@@ -252,7 +253,7 @@ export function MobilityOptions({
       effectivePartySize > 20
     ) {
       setError(
-        "Choose between 1 and 20 travellers before getting a quote.",
+        t("Choose between 1 and 20 travellers before getting a quote."),
       );
       return;
     }
@@ -289,7 +290,7 @@ export function MobilityOptions({
       }
     } catch {
       setError(
-        "Atlas couldn't get a transfer quote right now.",
+        t("Atlas couldn't get a transfer quote right now."),
       );
     } finally {
       setBusy(null);
@@ -320,13 +321,13 @@ export function MobilityOptions({
         !["accepted", "in_progress", "completed"].includes(result.status)
       ) {
         setError(
-          "Atlas has not verified confirmation of this transfer. " +
-          "Check the current booking status before trying again.",
+          t("Atlas has not verified confirmation of this transfer. ") +
+          t("Check the current booking status before trying again."),
         );
       }
     } catch {
       setError(
-        "Atlas couldn't confirm this transfer offer.",
+        t("Atlas couldn't confirm this transfer offer."),
       );
     } finally {
       setBusy(null);
@@ -349,11 +350,11 @@ export function MobilityOptions({
         setCancelConsent(false);
         setCancellation(preview);
       } else {
-        setError("No cancellation information is available.");
+        setError(t("No cancellation information is available."));
       }
     } catch {
       setError(
-        "Atlas couldn't load the cancellation terms. No changes were made.",
+        t("Atlas couldn't load the cancellation terms. No changes were made."),
       );
     } finally {
       setBusy(null);
@@ -399,8 +400,8 @@ export function MobilityOptions({
       // Do not change the local transaction to CANCELLED.
       setCancelNotice("needs_attention");
       setError(
-        "Cancellation was not confirmed. The transfer may still be active. " +
-        "Check its current status before making another booking.",
+        t("Cancellation was not confirmed. The transfer may still be active. ") +
+        t("Check its current status before making another booking."),
       );
     } finally {
       cancelInFlight.current = false;
@@ -413,40 +414,32 @@ export function MobilityOptions({
     return (
       <section className="mx-5 mt-9 md:mx-10">
         <h2 className="eyebrow mb-3">
-          Transport
-        </h2>
+          {t(" Transport ")}</h2>
 
         <div className="surface p-5">
           {transportChange?.status === "needs_attention" && (
             <div role="alert" className="mb-5 rounded-xl border border-attention/40 bg-attention-soft p-4">
               <p className="font-semibold">
-                Booking change needs attention
-              </p>
+                {t(" Booking change needs attention ")}</p>
               <p className="mt-2 text-sm">
-                Atlas cannot verify cancellation of your previous
-                transfer. Both bookings may still be active.
-                Do not assume the old booking was cancelled.
-              </p>
+                {t(" Atlas cannot verify cancellation of your previous transfer. Both bookings may still be active. Do not assume the old booking was cancelled. ")}</p>
               <p className="mt-2 text-xs">
-                Previous: {transportChange.oldTransactionStatus ?? "unverified"}
+                {t("Previous:")} {t(transportChange.oldTransactionStatus ?? "unverified")}
                 {" · "}
-                Current: {transportChange.newTransactionStatus ?? "unverified"}
+                {t("Current:")} {t(transportChange.newTransactionStatus ?? "unverified")}
               </p>
             </div>
           )}
 
           {transportChange?.status === "completed" && (
             <p role="status" className="mb-5 rounded-xl bg-secondary p-3 text-sm">
-              Replacement completed. The previous transfer was
-              cancelled according to the provider records.
-            </p>
+              {t(" Replacement completed. The previous transfer was cancelled according to the provider records. ")}</p>
           )}
 
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="font-display text-2xl">
-                Transfer confirmed
-              </p>
+                {t(" Transfer confirmed ")}</p>
 
               <p className="mt-1 text-sm text-muted-foreground">
                 {confirmed.provider}
@@ -454,9 +447,8 @@ export function MobilityOptions({
             </div>
 
             <span className="rounded-full bg-secondary px-3 py-1 text-xs">
-              Accepted
-              {confirmed.sandbox
-                ? " · Sandbox"
+              {t(" Accepted ")}{confirmed.sandbox
+                ? t(" · Sandbox")
                 : ""}
             </span>
           </div>
@@ -464,8 +456,7 @@ export function MobilityOptions({
           <div className="mt-5 grid grid-cols-2 gap-4 border-y border-border py-4">
             <div>
               <p className="eyebrow">
-                Price
-              </p>
+                {t(" Price ")}</p>
               <p className="mt-1 text-lg">
                 {confirmed.amount ?? "—"}{" "}
                 {confirmed.currency ?? ""}
@@ -474,8 +465,7 @@ export function MobilityOptions({
 
             <div>
               <p className="eyebrow">
-                Reference
-              </p>
+                {t(" Reference ")}</p>
               <p className="mt-1 break-all text-sm">
                 {confirmed.providerReference ??
                   "—"}
@@ -486,16 +476,13 @@ export function MobilityOptions({
           {confirmed.sandbox && (
             <div className="mt-4 rounded-xl bg-secondary px-3 py-3 text-sm">
               <strong>
-                Sandbox confirmation.
-              </strong>{" "}
-              The transaction pipeline completed,
-              but no real vehicle was ordered.
-            </div>
+                {t(" Sandbox confirmation. ")}</strong>{" "}
+              {t(" The transaction pipeline completed, but no real vehicle was ordered. ")}</div>
           )}
 
           <p className="mt-4 text-xs text-muted-foreground">
-            Provider status:{" "}
-            {confirmed.status}.
+            {t(" Provider status:")}{" "}
+            {t(confirmed.status)}.
           </p>
 
           {!cancellation && cancelNotice === null && (
@@ -509,9 +496,7 @@ export function MobilityOptions({
 
           {cancelNotice === "pending" && (
             <p role="status" className="mt-4 text-sm text-muted-foreground">
-              Cancellation requested; awaiting provider confirmation.
-              Your transfer is not yet confirmed as cancelled.
-            </p>
+              {t(" Cancellation requested; awaiting provider confirmation. Your transfer is not yet confirmed as cancelled. ")}</p>
           )}
 
           {canReviewTransferCancellation &&
@@ -526,62 +511,56 @@ export function MobilityOptions({
                   className="rounded-xl border border-border px-4 py-2 text-sm font-medium disabled:opacity-50"
                 >
                   {busy === "cancellation"
-                    ? "Loading terms…"
-                    : "Review cancellation terms"}
+                    ? t("Loading terms…")
+                    : t("Review cancellation terms")}
                 </button>
               ) : (
                 <div className="space-y-3">
                   <p className="font-medium">
-                    Cancellation terms
-                  </p>
+                    {t(" Cancellation terms ")}</p>
 
                   <p className="text-sm">
                     {cancellation.policy.status === "free"
-                      ? "Provider policy: free cancellation."
+                      ? t("Provider policy: free cancellation.")
                       : cancellation.policy.status === "fee"
-                        ? "Provider policy: a cancellation fee may apply."
-                        : "Cancellation cost is not confirmed."}
+                        ? t("Provider policy: a cancellation fee may apply.")
+                        : t("Cancellation cost is not confirmed.")}
                   </p>
 
                   {cancellation.policy.deadline && (
                     <p className="text-xs text-muted-foreground">
-                      Policy deadline: {cancellation.policy.deadline}
+                      {t(" Policy deadline: ")}{cancellation.policy.deadline}
                     </p>
                   )}
 
                   {cancellation.policy.fee && (
                     <p className="text-xs text-muted-foreground">
-                      Fee: {cancellation.policy.fee}
+                      {t("Fee:")} {cancellation.policy.fee}
                     </p>
                   )}
 
                   <p className="text-xs text-muted-foreground">
-                    This is a preview. Your transfer has not been cancelled.
-                    {cancellation.sandbox
-                      ? " This is a sandbox booking."
+                    {t(" This is a preview. Your transfer has not been cancelled. ")}{cancellation.sandbox
+                      ? t(" This is a sandbox booking.")
                       : ""}
                   </p>
 
                   {!cancellation.cancellable ? (
                     <p className="text-sm text-muted-foreground">
-                      This transaction cannot be cancelled through Atlas
-                      in its current status.
-                    </p>
+                      {t(" This transaction cannot be cancelled through Atlas in its current status. ")}</p>
                   ) : canCancelTransfer ? (
                     <div className="space-y-3">
                       <label className="flex items-start gap-3 text-sm">
                         <input
                           type="checkbox"
-                          aria-label="I consent to cancelling this transfer"
+                          aria-label={t("I consent to cancelling this transfer")}
                           checked={cancelConsent}
                           disabled={busy !== null}
                           onChange={(e) => setCancelConsent(e.target.checked)}
                           className="mt-1"
                         />
                         <span>
-                          I understand the displayed policy and explicitly
-                          authorize cancellation of this transfer.
-                        </span>
+                          {t(" I understand the displayed policy and explicitly authorize cancellation of this transfer. ")}</span>
                       </label>
 
                       <button
@@ -591,8 +570,8 @@ export function MobilityOptions({
                         className="rounded-xl border border-border px-4 py-2 text-sm font-medium disabled:opacity-40"
                       >
                         {busy === "cancel"
-                          ? "Requesting cancellation…"
-                          : "Confirm cancellation"}
+                          ? t("Requesting cancellation…")
+                          : t("Confirm cancellation")}
                       </button>
                     </div>
                   ) : null}
@@ -606,8 +585,7 @@ export function MobilityOptions({
                     }}
                     className="text-sm font-medium underline underline-offset-4 disabled:opacity-40"
                   >
-                    Close
-                  </button>
+                    {t(" Close ")}</button>
                 </div>
               )}
             </div>
@@ -627,27 +605,20 @@ export function MobilityOptions({
   return (
     <section className="mx-5 mt-9 md:mx-10">
       <h2 className="eyebrow mb-3">
-        Transport options
-      </h2>
+        {t(" Transport options ")}</h2>
 
       {cancelNotice === "cancelled" && (
         <p role="status" className="surface mb-4 p-4 text-sm">
-          Transfer cancellation confirmed by the provider.
-          No current transfer booking is being claimed.
-        </p>
+          {t(" Transfer cancellation confirmed by the provider. No current transfer booking is being claimed. ")}</p>
       )}
 
       {!comparison && !quote && (
         <div className="surface p-5">
           <p className="font-display text-2xl">
-            Compare ways to get there.
-          </p>
+            {t(" Compare ways to get there. ")}</p>
 
           <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
-            Atlas can compare connected transport providers
-            against your route and arrival deadline.
-            Comparing does not create a quote or a booking.
-          </p>
+            {t(" Atlas can compare connected transport providers against your route and arrival deadline. Comparing does not create a quote or a booking. ")}</p>
 
           <button
             type="button"
@@ -656,8 +627,8 @@ export function MobilityOptions({
             className="mt-4 rounded-xl bg-foreground px-4 py-2 text-sm font-medium text-background disabled:opacity-50"
           >
             {busy === "compare"
-              ? "Comparing…"
-              : "Compare transport"}
+              ? t("Comparing…")
+              : t("Compare transport")}
           </button>
         </div>
       )}
@@ -665,8 +636,7 @@ export function MobilityOptions({
       {quote && !comparison && (
         <div className="surface border border-border p-5">
           <p className="eyebrow">
-            Private transfer offer
-          </p>
+            {t(" Private transfer offer ")}</p>
 
           <div className="mt-2 flex flex-wrap items-baseline justify-between gap-3">
             <div>
@@ -679,14 +649,11 @@ export function MobilityOptions({
             </div>
 
             <span className="rounded-full bg-secondary px-3 py-1 text-xs">
-              Not booked
-            </span>
+              {t(" Not booked ")}</span>
           </div>
 
           <p className="mt-3 text-xs text-muted-foreground">
-            This provider offer survived the page refresh.
-            Confirming it requires an explicit action.
-          </p>
+            {t(" This provider offer survived the page refresh. Confirming it requires an explicit action. ")}</p>
 
           <button
             type="button"
@@ -698,8 +665,8 @@ export function MobilityOptions({
             className="mt-4 rounded-xl bg-foreground px-4 py-2 text-sm font-medium text-background disabled:opacity-50"
           >
             {busy === "confirm"
-              ? "Confirming…"
-              : `Confirm ${quote.amount} ${quote.currency}`}
+              ? t("Confirming…")
+              : t("Confirm {amount} {currency}", { amount: quote.amount, currency: quote.currency })}
           </button>
         </div>
       )}
@@ -716,7 +683,7 @@ export function MobilityOptions({
                 </p>
 
                 <p className="mt-1 font-display text-2xl">
-                  Arrive by{" "}
+                  {t(" Arrive by")}{" "}
                   {hm(comparison.request.arriveByLocal)}
                 </p>
               </div>
@@ -727,8 +694,7 @@ export function MobilityOptions({
                 onClick={() => void compare()}
                 className="text-xs font-medium text-muted-foreground underline underline-offset-4"
               >
-                Refresh
-              </button>
+                {t(" Refresh ")}</button>
             </div>
           </div>
 
@@ -744,7 +710,7 @@ export function MobilityOptions({
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <p className="font-display text-xl">
-                      {LABELS[mode.mode]}
+                      {t(LABELS[mode.mode])}
                     </p>
 
                     <p className="mt-1 text-sm text-muted-foreground">
@@ -757,12 +723,12 @@ export function MobilityOptions({
 
                   <span className="eyebrow">
                     {available
-                      ? "Available"
+                      ? t("Available")
                       : mode.status === "needs_details"
-                        ? "Needs details"
+                        ? t("Needs details")
                         : mode.reason === "not_offered"
-                          ? "Not connected"
-                          : "Unavailable"}
+                          ? t("Not connected")
+                          : t("Unavailable")}
                   </span>
                 </div>
 
@@ -777,8 +743,7 @@ export function MobilityOptions({
 
                     {provider.sandbox && (
                       <div className="mt-1 text-xs text-muted-foreground">
-                        Sandbox provider · not a real transport company
-                      </div>
+                        {t(" Sandbox provider · not a real transport company ")}</div>
                     )}
                   </div>
                 ))}
@@ -800,19 +765,17 @@ export function MobilityOptions({
                           className="mt-4 rounded-xl bg-foreground px-4 py-2 text-sm font-medium text-background disabled:opacity-50"
                         >
                           {busy === "quote"
-                            ? "Getting quote…"
-                            : "Get quote"}
+                            ? t("Getting quote…")
+                            : t("Get quote")}
                         </button>
                       )
                       : (
                         <div className="mt-4">
                           <p className="text-sm font-medium">
-                            How many travellers?
-                          </p>
+                            {t(" How many travellers? ")}</p>
 
                           <p className="mt-1 text-xs text-muted-foreground">
-                            Atlas only needs this now to price the transfer.
-                          </p>
+                            {t(" Atlas only needs this now to price the transfer. ")}</p>
 
                           <div className="mt-3 flex gap-2">
                             <input
@@ -821,7 +784,7 @@ export function MobilityOptions({
                               enterKeyHint="done"
                               maxLength={2}
                               placeholder="1"
-                              aria-label="Number of travellers for quote"
+                              aria-label={t("Number of travellers for quote")}
                               value={partySize}
                               onChange={(e) =>
                                 setPartySize(
@@ -848,8 +811,8 @@ export function MobilityOptions({
                               className="rounded-xl bg-foreground px-4 py-2 text-sm font-medium text-background disabled:opacity-50"
                             >
                               {busy === "quote"
-                                ? "Getting quote…"
-                                : "Get quote"}
+                                ? t("Getting quote…")
+                                : t("Get quote")}
                             </button>
                           </div>
                         </div>
@@ -862,8 +825,7 @@ export function MobilityOptions({
           {quote && (
             <div className="surface border border-border p-5">
               <p className="eyebrow">
-                Private transfer offer
-              </p>
+                {t(" Private transfer offer ")}</p>
 
               <div className="mt-2 flex flex-wrap items-baseline justify-between gap-3">
                 <div>
@@ -877,15 +839,13 @@ export function MobilityOptions({
                 </div>
 
                 <span className="rounded-full bg-secondary px-3 py-1 text-xs">
-                  Quote · not booked
-                </span>
+                  {t(" Quote · not booked ")}</span>
               </div>
 
               <div className="mt-5 grid grid-cols-2 gap-4 border-y border-border py-4 text-sm">
                 <div>
                   <p className="eyebrow">
-                    Pickup
-                  </p>
+                    {t(" Pickup ")}</p>
                   <p className="mt-1">
                     {hm(
                       quote.request[
@@ -897,8 +857,7 @@ export function MobilityOptions({
 
                 <div>
                   <p className="eyebrow">
-                    Travellers
-                  </p>
+                    {t(" Travellers ")}</p>
                   <p className="mt-1">
                     {String(
                       quote.request[
@@ -918,24 +877,16 @@ export function MobilityOptions({
               {quote.sandbox && (
                 <div className="mt-4 rounded-xl bg-secondary px-3 py-3 text-sm">
                   <strong>
-                    Sandbox offer.
-                  </strong>{" "}
-                  No real vehicle will be booked.
-                </div>
+                    {t(" Sandbox offer. ")}</strong>{" "}
+                  {t(" No real vehicle will be booked. ")}</div>
               )}
 
               <p className="mt-4 text-xs text-muted-foreground">
-                Atlas has created a price quote only.
-                No transaction or reservation exists yet.
-              </p>
+                {t(" Atlas has created a price quote only. No transaction or reservation exists yet. ")}</p>
 
               <div className="mt-5 border-t border-border pt-5">
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Confirming creates an Atlas transaction
-                  and submits this exact quote to the
-                  provider. This provider is currently
-                  sandbox-only.
-                </p>
+                  {t(" Confirming creates an Atlas transaction and submits this exact quote to the provider. This provider is currently sandbox-only. ")}</p>
 
                 <button
                   type="button"
@@ -949,8 +900,8 @@ export function MobilityOptions({
                   className="mt-3 rounded-xl bg-foreground px-4 py-2 text-sm font-medium text-background disabled:opacity-50"
                 >
                   {busy === "confirm"
-                    ? "Confirming…"
-                    : `Confirm ${quote.amount} ${quote.currency}`}
+                    ? t("Confirming…")
+                    : t("Confirm {amount} {currency}", { amount: quote.amount, currency: quote.currency })}
                 </button>
               </div>
             </div>

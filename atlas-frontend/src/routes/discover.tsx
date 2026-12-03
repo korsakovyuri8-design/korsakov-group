@@ -1,3 +1,4 @@
+import { t } from "@/lib/atlas/i18n";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { prefetchTrips } from "@/lib/atlas/scenario";
 import { formatDuration, formatHours, isClock, minutes, splitHeadline } from "@/lib/atlas/summary";
@@ -27,9 +28,9 @@ function Discover() {
   if (!w) {
     return (
       <div className="max-w-3xl px-5 pt-8 md:px-10 md:pt-12">
-        <p className="eyebrow">Free time</p>
-        <h1 className="font-display mt-2 text-[2.4rem] leading-[1.02]">No free window yet.</h1>
-        <p className="mt-3 text-muted-foreground">Atlas suggests things only between two proven places.</p>
+        <p className="eyebrow">{t("Free time")}</p>
+        <h1 className="font-display mt-2 text-[2.4rem] leading-[1.02]">{t("No free window yet.")}</h1>
+        <p className="mt-3 text-muted-foreground">{t("Atlas suggests things only between two proven places.")}</p>
       </div>
     );
   }
@@ -38,12 +39,12 @@ function Discover() {
     const action = trip.issues.find((i) => i.action)?.action;
     return (
       <div className="max-w-3xl px-5 pt-8 md:px-10 md:pt-12">
-        <p className="eyebrow">Free time · before {w.to.noun}</p>
-        <h1 className="font-display mt-2 text-[2.4rem] leading-[1.02] md:text-5xl">Your free time before {w.to.noun} is on hold.</h1>
+        <p className="eyebrow">{t("Free time · before ")}{t(w.to.noun)}</p>
+        <h1 className="font-display mt-2 text-[2.4rem] leading-[1.02] md:text-5xl">{t("Your free time before ")}{t(w.to.noun)} {t(" is on hold.")}</h1>
         <div className="mt-6 rounded-2xl border border-dashed border-muted-foreground/40 p-5">
           <StatusTag status="paused" />
           {w.holdReason && <p className="mt-2">{w.holdReason}</p>}
-          <p className="mt-2 text-sm text-muted-foreground">Atlas won’t suggest anything until it knows where you’ll be.</p>
+          <p className="mt-2 text-sm text-muted-foreground">{t("Atlas won’t suggest anything until it knows where you’ll be.")}</p>
           {action && <Button className="mt-4" asChild><Link to="/booking/$id" params={{ id: action.itemId }}>{action.label}</Link></Button>}
         </div>
       </div>
@@ -61,17 +62,17 @@ function Discover() {
   return (
     <div className="max-w-3xl">
       <header className="px-5 pt-8 md:px-10 md:pt-12">
-        <p className="eyebrow">Free time{w.day ? ` · ${w.day}` : ""} · {w.from.place}</p>
-        <h1 className="font-display mt-2 break-words text-[2.4rem] leading-[1.02] md:text-5xl">{title ?? `You have ${formatHours(w.durationMinutes)} before ${w.to.noun}.`}</h1>
+        <p className="eyebrow">{t("Free time")}{w.day ? ` · ${w.day}` : ""} · {w.from.place}</p>
+        <h1 className="font-display mt-2 break-words text-[2.4rem] leading-[1.02] md:text-5xl">{title ?? t("You have {duration} before {place}.", { duration: formatHours(w.durationMinutes), place: t(w.to.noun) })}</h1>
         <p className="mt-2 text-lg text-muted-foreground">
-          {sub ?? (n === 0 ? "Atlas hasn’t found anything that fits yet." : n === 1 ? "Here is 1 thing that actually fits." : `Here are ${n} things that actually fit.`)}
+          {sub ?? (n === 0 ? t("Atlas hasn’t found anything that fits yet.") : n === 1 ? t("Here is 1 thing that actually fits.") : t("Here are {count} things that actually fit.", { count: n }))}
         </p>
         {w.considered != null && w.leftOut != null && (
-          <p className="mt-1 text-sm text-muted-foreground">Atlas checked {w.considered} places; {w.leftOut} didn’t fit this window.</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t("Atlas checked ")}{w.considered} {t(" places; ")}{w.leftOut} {t(" didn’t fit this window.")}</p>
         )}
       </header>
 
-      <div className="mx-5 mt-7 md:mx-10" aria-label="Free time window">
+      <div className="mx-5 mt-7 md:mx-10" aria-label={t("Free time window")}>
         <div className="flex justify-between gap-3 text-xs text-muted-foreground">
           <span className="min-w-0 truncate">{w.from.place} {w.from.time && <span className="time">{w.from.time}</span>}</span>
           <span className="min-w-0 truncate text-right">{w.to.place} {w.to.time && <span className="time">{w.to.time}</span>}</span>
@@ -82,8 +83,8 @@ function Discover() {
           <span className="time absolute top-1/2 -translate-y-1/2 pr-2 text-xs text-free" style={{ right: `${right}%` }}>{w.end}</span>
         </div>
         {w.endBufferMinutes != null
-          ? <p className="mt-2 text-xs text-muted-foreground">Ends {formatDuration(w.endBufferMinutes)} before your {w.to.noun}.</p>
-          : isClock(w.to.time) && <p className="mt-2 text-xs text-muted-foreground">Ends {formatDuration(minutes(w.to.time) - minutes(w.end))} before {w.to.noun}.</p>}
+          ? <p className="mt-2 text-xs text-muted-foreground">{t("Ends ")}{formatDuration(w.endBufferMinutes)} {t(" before your ")}{t(w.to.noun)}.</p>
+          : isClock(w.to.time) && <p className="mt-2 text-xs text-muted-foreground">{t("Ends ")}{formatDuration(minutes(w.to.time) - minutes(w.end))} {t("before")} {t(w.to.noun)}.</p>}
       </div>
 
       <div className="mx-5 mt-8 space-y-4 md:mx-10">

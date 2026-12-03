@@ -1,3 +1,4 @@
+import { t } from "@/lib/atlas/i18n";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
@@ -18,12 +19,12 @@ export function NextSteps({ steps }: { steps: NextStep[] }) {
     setBusy(null);
   }
   return (
-    <section className="mx-5 mt-6 space-y-2 md:mx-10" aria-label="Next steps">
+    <section className="mx-5 mt-6 space-y-2 md:mx-10" aria-label={t("Next steps")}>
       {steps.map((s) => (
         <div key={s.id} className="surface flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
           {s.hint && <p className="text-sm text-muted-foreground">{s.hint}</p>}
           <Button className="shrink-0" disabled={!!busy} onClick={() => run(s.id)}>
-            {busy === s.id ? <><Loader2 className="size-4 animate-spin" /> Atlas is updating…</> : s.label}
+            {busy === s.id ? <><Loader2 className="size-4 animate-spin" /> {t(" Atlas is updating…")}</> : s.label}
           </Button>
         </div>
       ))}

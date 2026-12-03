@@ -1,0 +1,14 @@
+# Build outputs and local configuration
+.gradle/
+.idea/
+**/build/
+local.properties
+*.iml
+__pycache__/
+*.py[cod]
+
+# The upload key belongs outside the entire source checkout.
+*.jks
+*.keystore
+signing.properties
+keystore.properties

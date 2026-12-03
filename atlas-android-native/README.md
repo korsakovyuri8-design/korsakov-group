@@ -1,0 +1,151 @@
+# Korsakov Atlas — native Android 0.4.0 source
+
+**Status: native client source, not an installable release. No new APK/AAB has been built.**
+Package `com.korsakovgroup.atlas`, proposed version `0.4.0`, versionCode `7`.
+This client uses platform Android Views and a direct HTTPS API client. The startup
+path does not use TWA, Custom Tabs, WebView, or a remote HTML application.
+
+The earlier 0.2.1 release is a TWA wrapper. Correcting Digital Asset Links would
+remove its URL bar, but would not make it this native application. This source
+requires a fresh Android build; it cannot be produced by patching the old manifest.
+
+## Implemented in source
+
+- Native Today, Trip, Import and Settings screens, Android navigation and insets.
+- Local list of independent server trips; labels belong to this phone.
+- Bookings, supported details, itinerary, server attention messages and next item.
+- Text and PDF import through the existing parser; PDF selection and Android Share.
+- A share prepares an import draft. Network upload happens only after confirmation.
+- RU/EN interface and server language headers.
+- Encrypted saved trip snapshots with Android Keystore AES-GCM and atomic writes.
+- Saved data remains readable offline and is visibly labelled with its saved time.
+- Explicit refresh; restore using an already-known access key; confirmed deletion.
+- An in-memory successful response is retained if local saving fails; retrying the
+  save does not resubmit the document. In-flight work survives Activity rotation.
+- No original PDF/text is stored in the trip vault; import drafts are process memory.
+- No advertising, analytics, tracking SDK, new payment flow, or location permission.
+
+These are source implementations, not claims of device-tested functionality.
+
+## API and data boundaries
+
+The client uses the already existing backend, not browser cookies:
+
+| Operation | Request |
+| --- | --- |
+| Refresh / restore | GET `/demo/trip`, `Authorization: Bearer <session>` |
+| Text import | POST `/demo/import`, JSON `{text,session?,client_timezone?}` |
+| PDF import | POST `/demo/import/pdf`, raw PDF, optional Bearer and `X-Atlas-Timezone` |
+| Delete/revoke trip | POST `/demo/reset`, JSON `{session}` |
+
+All requests use `https://atlas.korsakovgroup.com`; tokens never enter URLs.
+`X-Atlas-Language` selects `ru` or `en`. Redirects are rejected rather than forwarding
+authorisation. Import success checks every `understood` object/array entry; HTTP 200
+alone is not success. Unknown or malformed outcomes are not silently accepted.
+
+Limits: text 150 KiB UTF-8; PDF 5 MiB / server maximum 20 pages; response 2 MiB;
+local encrypted vault 8 MiB / 100 trip handles. PDF recognition requires a text
+layer and the server. Photos, scanned PDFs and password-protected PDFs are not OCR.
+
+The backend owns booking status, dates, conflicts and itinerary logic. The client
+only presents received fields. It does not invent missing travel facts.
+There is no server account/login/list-trips endpoint. Native multi-trip support is
+an encrypted local list of separate access tokens, not account synchronisation.
+
+A server-confirmed reset removes local access and the saved phone copy. It does
+not cancel provider bookings. Provider transaction records may be retained where
+present; revenue event records have their own lifecycle. No blanket promise of
+complete destruction of every server record is made.
+
+## Explicit gaps and release blockers
+
+1. No fresh Gradle compilation, Android lint, resource compilation, DEX build,
+   bundletool validation, Android emulator test or phone launch has run here.
+2. This first native source implements the core trip/import flow. The web client's
+   Discover/map screens, detailed planning-answer workflows, route calculation,
+   mobility quotes/transactions and cancellation workflows are not yet ported.
+   Do not describe it as complete feature parity with the web client.
+3. The actual production backend revision is not verified by this source change.
+   The prepared server and frontend remain separate, undeployed release work.
+4. Browser/TWA storage cannot be read by this native process. Automatic migration
+   of a web trip is not implemented. Restore requires an access key already known
+   to the owner; the current public web profile does not provide a handoff UI.
+5. No automatic flight-status monitoring, notification service or offline parsing
+   is implemented. Saved snapshots can be stale; refresh is explicit.
+6. An HTTP reply lost during the first import can also lose the newly created token.
+   The existing backend lacks an idempotency/recovery endpoint. The UI warns about
+   an uncertain result and never retries a POST automatically.
+7. The public privacy URL was not published as part of this change; its configuration,
+   server retention, hosting details and provider disclosures still need completion.
+   The Settings link is the intended public URL, not proof it is currently available.
+8. This source does not include upload keys, passwords, real tickets or signed builds.
+
+## Build in an authorised Android environment
+
+Required: JDK 17, Gradle 8.13, Android SDK platform 36 and Build Tools 35.0.0.
+AGP is pinned to 8.13.2. The project has no runtime Maven dependencies; JUnit is a
+build-time test dependency. These versions preserve the existing build baseline.
+
+From this directory, with the Android SDK configured:
+
+```sh
+bash scripts/build.sh
+python3 scripts/verify_artifacts.py --build-tools "$ANDROID_HOME/build-tools/35.0.0"
+```
+
+`build.sh` checks the source, assets and regression gates, runs JVM tests and Android
+lint, and builds a debug APK plus release AAB. The debug package has the `.debug`
+suffix and does not overwrite the Play-installed app. The release AAB is unsigned
+unless the existing owner signing configuration is explicitly enabled.
+
+An optional pinned SDK installer is `scripts/setup_sdk.py`. Review and accept the
+Android SDK licence in that build environment, or use an existing SDK installation.
+The repository workflow `.github/workflows/atlas-android-native.yml` runs the same
+build and exports APK/AAB/reports. It has been prepared, not pushed or executed.
+
+For signing, keep the existing owner's keystore outside this source checkout and
+provide the existing `ATLAS_ANDROID_*` signing environment variables documented in
+`app/build.gradle`. Verify a signed bundle with `verify_artifacts.py` using
+`--expect-release-signature upload --upload-cert-sha256 <existing-upload-certificate-SHA256>`
+in addition to `--build-tools`. Do not generate a replacement upload key or commit secrets.
+
+## Checks possible without Android SDK
+
+```sh
+python3 scripts/check_project.py
+python3 scripts/test_native_checks.py
+python3 scripts/parse_java.py
+python3 scripts/check_wire_rules.py
+```
+
+The Java parser verifies syntax only. The standalone Java tests execute input and
+response policy on a JVM. Neither verifies Android API availability, actual Keystore
+behaviour, resources, device rendering or compiled app startup. A missing native
+APK/AAB makes the artifact verifier fail; it must never be replaced by an old TWA
+artifact with a new version label.
+
+## Before promoting any new binary
+
+Obtain a real fresh build and check launch on the owner's phone. Verify a real
+redacted confirmation through text and PDF, multi-flight handling, empty/offline
+launch, refresh, rotation during import, sharing, saving failure and confirmed
+trip deletion. Complete privacy/deployment and feature decisions before wider tests.
+
+## First-run welcome and language (v0.3.2)
+- Shows the Atlas vector logo and a bilingual welcome screen at first launch.
+- Uses Russian when Android's initial device locale is Russian, English otherwise.
+- Previously saved RU or EN choice overrides the device language.
+- Choosing a language on welcome or in Settings synchronously persists it.
+- Completing onboarding persists the welcome-completed flag; it stays completed on
+  ordinary restarts and compatible in-place updates.
+- Uninstalling or clearing app data resets this no-backup app's preferences.
+- Incoming Android shares are deferred until welcome setup is completed.
+
+## Native feature transfer v0.4.0
+- Added an Explore tab with server-derived route overview, local journey sketch, and explicit addresses for hand-off to an external map app after a tap.
+- Added server-derived free-window and discovery results with clear demo/not-live disclaimers. Changes that invalidate windows hide suggestions.
+- Added explicit plan clarification actions for date, place role, overnight intent, origin and arrival time; responses are stored on the backend, then on the phone.
+- Added optional estimated road route and a read-only transport-mode comparison. Neither is a booking, a live-traffic estimate or a provider availability guarantee.
+- Mutation failure is treated as uncertain; the next operation requires a refresh to avoid blind repeated mutations.
+- The complete geographic map, live discover inventory and real transfer bookings remain server/provider integration work; native UI does not fabricate missing data.
+- Release AAB still requires the existing owner's upload keystore. Never publish an unsigned AAB to Google Play or generate a replacement upload key without coordinating the registered key.
