@@ -1,3 +1,4 @@
+import { t } from "@/lib/atlas/i18n";
 import { createFileRoute } from "@tanstack/react-router";
 import { prefetchTrips } from "@/lib/atlas/scenario";
 import { useAtlas } from "@/components/atlas/status";
@@ -23,9 +24,8 @@ function Attention() {
   const { trip } = useAtlas();
   return (
     <div className="max-w-2xl">
-      <PageHeader eyebrow="Needs attention" title={trip.issues.length === 0 ? "Nothing needs attention." : trip.issues.length === 1 ? "One thing to look at." : `${trip.issues.length} things to look at.`}>
-        Atlas says “may no longer fit” until something is proven broken. Nothing is changed without you.
-      </PageHeader>
+      <PageHeader eyebrow={t("Needs attention")} title={trip.issues.length === 0 ? t("Nothing needs attention.") : trip.issues.length === 1 ? t("One thing to look at.") : t("{count} things to look at.", { count: trip.issues.length })}>
+        {t(" Atlas says “may no longer fit” until something is proven broken. Nothing is changed without you. ")}</PageHeader>
       <div className="mx-5 mt-8 space-y-3 md:mx-10">
         {trip.issues.map((i, n) => <IssueCard key={i.id} issue={i} defaultOpen={n === 0} />)}
       </div>

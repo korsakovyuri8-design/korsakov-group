@@ -51,6 +51,25 @@ def _unquote(line: str) -> str:
 
 
 def parse(raw: str) -> Parsed | None:
+    """The fixture-family format first, unchanged; otherwise a real-world e-ticket
+    (see realworld.py). Both keep the same rule: evidence or nothing."""
+    from app.journey.parsers import realworld   # late import: realworld takes Parsed from this module
+    from app.journey.parsers import common
+    try:
+        out = parse_fixture_format(raw)
+    except ValueError:                         # an invalid date is unreadable, never a parser crash
+        out = None
+    if out is not None and realworld._marked_segment(raw) is None:
+        # The legacy parser accumulates fields and knows only one booking.
+        # Its header must not let a multi-flight document bypass segment
+        # validation or make every internal copy select the same last flight.
+        drafts = realworld._segments(realworld._events(common.body(raw)))
+        if drafts is not None and len(drafts) == 1:
+            return out
+    return realworld.flight(raw)
+
+
+def parse_fixture_format(raw: str) -> Parsed | None:
     lines = raw.splitlines()
     out = Parsed("flight")
     body = False

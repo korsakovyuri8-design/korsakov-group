@@ -9,13 +9,13 @@ import {
 import { ApiAtlasProvider } from "./api";
 
 afterEach(() => {
-  window.sessionStorage.clear();
+  window.localStorage.clear();
   vi.unstubAllGlobals();
 });
 
 describe("Atlas route planning action", () => {
   it("asks Python Atlas to calculate a route", async () => {
-    window.sessionStorage.setItem(
+    window.localStorage.setItem(
       "atlas.session",
       "session-test",
     );

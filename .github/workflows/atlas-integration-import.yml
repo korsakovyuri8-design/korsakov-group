@@ -1,0 +1,29 @@
+name: Atlas canonical source import (one-time)
+on:
+  push:
+    branches: ['atlas/integration-2026-12-03']
+    paths:
+      - '.github/workflows/atlas-integration-import.yml'
+permissions:
+  contents: write
+concurrency:
+  group: atlas-one-time-integration
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout integration branch with commit history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Import original source, native client, and selected RU plan change
+        run: python3 scripts/ci/atlas_integrate_20261203.py
+
+# Integrity retry after payload part-09 correction
+
+# Source import retry after recursive staging cleanup fix.
+
+# Import retry with workflow files handled by the connected GitHub App.

@@ -1,3 +1,4 @@
+import { t } from "@/lib/atlas/i18n";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import { prefetchTrips } from "@/lib/atlas/scenario";
@@ -32,12 +33,12 @@ function TripPage() {
     <div className="max-w-3xl">
       <PageHeader eyebrow={trip.dates} title={trip.route.join(" → ")} />
       <details className="mx-5 mt-5 md:mx-10">
-        <summary className="cursor-pointer text-sm text-muted-foreground">How Atlas marks things</summary>
+        <summary className="cursor-pointer text-sm text-muted-foreground">{t("How Atlas marks things")}</summary>
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2">{legend.map((s) => <StatusTag key={s} status={s} />)}</div>
       </details>
       {trip.bookings && trip.bookings.length > 0 && (
         <section className="mx-5 mt-7 md:mx-10" aria-labelledby="bk">
-          <h2 id="bk" className="eyebrow mb-2">{trip.bookings.length} booking{trip.bookings.length === 1 ? "" : "s"}</h2>
+          <h2 id="bk" className="eyebrow mb-2">{t("Bookings: {count}", { count: trip.bookings.length })}</h2>
           <ul className="surface divide-y divide-border">
             {trip.bookings.map((b) => {
               const Icon = kindIcon[b.kind];
@@ -66,7 +67,7 @@ function TripPage() {
       />
 
       <div className="mx-3 mt-8 md:mx-8">
-        <Timeline items={trip.items} endNote={trip.items.length ? "Nothing else is planned yet. Add another plan or booking when you're ready." : undefined} />
+        <Timeline items={trip.items} endNote={trip.items.length ? t("Nothing else is planned yet. Add another plan or booking when you're ready.") : undefined} />
       </div>
     </div>
   );

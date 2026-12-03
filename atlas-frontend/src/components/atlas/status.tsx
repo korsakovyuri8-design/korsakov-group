@@ -1,3 +1,4 @@
+import { t } from "@/lib/atlas/i18n";
 import { Check, CircleDashed, CircleDot, CirclePause, Clock, History, TriangleAlert, X } from "lucide-react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { atlasQuery } from "@/lib/atlas/api";
@@ -7,6 +8,7 @@ import { cn } from "@/lib/utils";
 
 export const statusMeta: Record<ItemStatus, { label: string; icon: typeof Check; tone: string; dot: string }> = {
   confirmed: { label: "Confirmed", icon: Check, tone: "text-confirmed", dot: "bg-confirmed border-confirmed" },
+  unknown: { label: "Status unknown", icon: Clock, tone: "text-muted-foreground", dot: "bg-card border-muted-foreground border-dotted" },
   planned: { label: "Planned", icon: CircleDot, tone: "text-free", dot: "bg-free-soft border-free" },
   tentative: { label: "Not confirmed", icon: Clock, tone: "text-muted-foreground", dot: "bg-card border-muted-foreground border-dotted" },
   changed: { label: "Changed", icon: History, tone: "text-changed", dot: "bg-changed border-changed" },
@@ -24,7 +26,7 @@ export function StatusTag({ status, className }: { status: ItemStatus; className
   return (
     <span className={cn("inline-flex items-center gap-1 text-[0.72rem] font-medium", m.tone, className)}>
       <Icon className="size-3.5" strokeWidth={2} aria-hidden />
-      {m.label}
+      {t(m.label)}
     </span>
   );
 }

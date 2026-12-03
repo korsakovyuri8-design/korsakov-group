@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="500" viewBox="0 0 1024 500">
+  <title>Korsakov Atlas — ПЛАНИРОВЩИК ПОЕЗДОК</title>
+  <rect width="1024" height="500" fill="#FAF7F0"/>
+  <g fill="none" stroke="#142C3B" stroke-opacity="0.07" stroke-width="1">
+    <path d="M800,-120 C420,0 580,410 1140,400"/>
+    <path d="M850,-130 C430,40 570,460 1160,440"/>
+    <path d="M900,-140 C440,80 560,510 1180,480"/>
+    <path d="M950,-150 C450,120 550,560 1200,520"/>
+    <path d="M1000,-160 C460,160 540,610 1220,560"/>
+  </g>
+  <text x="116" y="165" font-family="Noto Sans, sans-serif" font-size="14" letter-spacing="5" fill="#142C3B">KORSAKOV</text>
+  <text x="110" y="283" font-family="Noto Serif, serif" font-size="118" font-style="italic" letter-spacing="-4" fill="#142C3B">Atlas</text>
+  <text x="116" y="339" font-family="Noto Sans, sans-serif" font-size="17" letter-spacing="2" fill="#142C3B">ПЛАНИРОВЩИК ПОЕЗДОК</text>
+  <path d="M620,322 C665,276 708,306 756,264 C790,234 807,202 854,174" fill="none" stroke="#C99A52" stroke-width="3"/>
+  <g fill="#FAF7F0" stroke="#142C3B" stroke-width="2.5">
+    <circle cx="620" cy="322" r="8"/>
+    <circle cx="756" cy="264" r="8"/>
+  </g>
+  <path d="M842,173 L865,167 L854,190 L852,178 Z" fill="#C99A52"/>
+</svg>

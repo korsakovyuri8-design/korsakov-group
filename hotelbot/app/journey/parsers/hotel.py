@@ -17,6 +17,15 @@ _OUT = re.compile(rf"^Check-out:\s*{_DATE}(?:\s*\(until\s+(?P<h>\d{{2}}:\d{{2}})
 
 
 def parse(raw: str) -> Parsed | None:
+    """The fixture-family format first, unchanged; otherwise a real-world hotel confirmation."""
+    out = parse_fixture_format(raw)
+    if out is not None:
+        return out
+    from app.journey.parsers import realworld
+    return realworld.hotel(raw)
+
+
+def parse_fixture_format(raw: str) -> Parsed | None:
     out = Parsed("accommodation")
     country = None
     pending: list[tuple[str, dict, str]] = []

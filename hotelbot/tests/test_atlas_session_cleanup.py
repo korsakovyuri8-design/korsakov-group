@@ -371,3 +371,37 @@ def test_ttl_after_store_restart_physically_deletes_trip(
 
     finally:
         second.close()
+
+
+def test_failed_reset_rolls_back_and_preserves_access_for_retry(tmp_path, monkeypatch):
+    from sqlalchemy import delete
+    from app.atlas_web import sessions
+    from app.db.models import TripObservation
+
+    store = SessionStore(database_url=f"sqlite:///{tmp_path / 'atlas.db'}")
+    try:
+        with TestClient(create_app(store=store)) as client:
+            out = client.post("/demo/import", json={"sample": "flight"}).json()
+            token = out["session"]
+            s = store.get(token)
+            trip_id = s.trip_id
+            original = sessions.purge_anonymous_trip
+
+            def partial_failure(db, doomed_trip):
+                db.execute(delete(TripObservation).where(TripObservation.trip_id == doomed_trip))
+                raise RuntimeError("simulated storage error")
+
+            monkeypatch.setattr(sessions, "purge_anonymous_trip", partial_failure)
+            response = client.post("/demo/reset", json={"session": token})
+            assert response.status_code == 500
+            restored = client.get("/demo/trip", headers={"Authorization": f"Bearer {token}"})
+            assert restored.status_code == 200
+            assert restored.json()["trip"]["items"] == out["trip"]["items"]
+            with store.factory() as db:
+                assert list(db.scalars(select(TripObservation).where(TripObservation.trip_id == trip_id)))
+
+            monkeypatch.setattr(sessions, "purge_anonymous_trip", original)
+            assert client.post("/demo/reset", json={"session": token}).json() == {"ok": True}
+            assert store.get(token) is None
+    finally:
+        store.close()

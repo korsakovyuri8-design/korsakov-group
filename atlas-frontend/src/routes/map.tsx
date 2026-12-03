@@ -1,3 +1,4 @@
+import { t } from "@/lib/atlas/i18n";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { prefetchTrips } from "@/lib/atlas/scenario";
@@ -22,7 +23,7 @@ export const Route = createFileRoute("/map")({
   component: MapPage,
 });
 
-const travel = (m: number | null) => (m == null ? "travel time unknown" : `${m} min`);
+const travel = (m: number | null) => (m == null ? t("travel time unknown") : `${m} ${t("min")}`);
 
 function MapPage() {
   const atlas = useAtlas();
@@ -42,19 +43,19 @@ function MapPage() {
       <div className="absolute inset-x-3 bottom-3 rounded-2xl border border-border bg-card/95 p-4 shadow-sheet backdrop-blur md:inset-x-auto md:bottom-10 md:left-10 md:w-80">
         <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border md:hidden" />
         <p className="eyebrow">{trip.title} · {context.day} · <span className="time normal-case tracking-normal">{context.time}</span></p>
-        <p className="mt-1 text-xs text-muted-foreground">{plannedLocationText(context) ?? "No planned location yet."}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{plannedLocationText(context) ?? t("No planned location yet.")}</p>
 
         <div className="mt-3 grid grid-cols-2 rounded-lg bg-secondary p-1 text-sm">
           {(["today", "fits"] as const).map((l) => (
             <button key={l} onClick={() => setLayer(l)} className={cn("rounded-md py-1.5", layer === l ? "bg-card font-medium shadow-lift" : "text-muted-foreground")}>
-              {l === "today" ? "Today" : "Things that fit"}
+              {l === "today" ? t("Today") : t("Things that fit")}
             </button>
           ))}
         </div>
 
         {layer === "fits" && (
-          w?.status === "on_hold" ? <p className="mt-3 text-sm text-muted-foreground">On hold — your arrival is not proven.</p>
-          : fits.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">Nothing that fits yet.</p>
+          w?.status === "on_hold" ? <p className="mt-3 text-sm text-muted-foreground">{t("On hold — your arrival is not proven.")}</p>
+          : fits.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">{t("Nothing that fits yet.")}</p>
           : (
             <ul className="mt-3 space-y-1">
               {fits.map((s) => (
@@ -74,7 +75,7 @@ function MapPage() {
         )}
 
         <p className="mt-3 min-w-0 border-t border-border pt-3 text-sm">
-          {next?.start ? <>Next: <span className="font-medium">{next.title}</span> at <span className="time">{next.start}</span></> : "Nothing else confirmed today."}
+          {next?.start ? <>{t("Next:")} <span className="font-medium">{next.title}</span> {t("at")} <span className="time">{next.start}</span></> : t("Nothing else confirmed today.")}
         </p>
       </div>
     </div>

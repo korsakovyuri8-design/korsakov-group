@@ -13,6 +13,7 @@ export type TripState =
 
 export type ItemStatus =
   | "confirmed"
+  | "unknown" // the provider explicitly reports that the booking status is unknown
   | "planned"
   | "tentative"
   | "changed"
@@ -371,6 +372,8 @@ export interface NextItem {
 
 /** Everything a screen needs for one coherent moment of the trip. */
 export interface AtlasState {
+  /** Last server snapshot, shown read-only when connection is unavailable. */
+  offline?: { savedAt: string } | undefined;
   state: TripState;
   context: TripContext;
   trip: Trip;
@@ -383,7 +386,7 @@ export interface AtlasState {
 export interface ImportedBooking {
   kind?: ItemKind | undefined;
   title?: string | undefined;
-  outcome?: "new" | "updated" | undefined;
+  outcome?: "new" | "updated" | "already_known" | undefined;
   /** False for a stated plan: useful context, not a provider-confirmed booking. */
   isBooking?: boolean | undefined;
   /** Only fields present in the response. */
@@ -391,7 +394,7 @@ export interface ImportedBooking {
   changes?: string[] | undefined;
 }
 
-export type ImportInput = { text: string } | { sample: string };
+export type ImportInput = { text: string } | { sample: string } | { file: File };
 
 export type ImportResult =
   | { ok: true; bookings: ImportedBooking[]; state?: AtlasState | undefined }

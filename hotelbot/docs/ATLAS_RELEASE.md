@@ -1,120 +1,92 @@
-# Korsakov Atlas — Competition Release 1.0
+# Korsakov Atlas — backend release state, 23 November 2026
 
-## What it is
+## Scope and status
 
-A single container serves the public demo. The page leads with **Paste a booking confirmation**, which offers **Import** and **Use sample bookings**. Below it is **Watch the 90-second demo**.
+The production-facing interface is the separate `atlas-frontend/` application.
+`app/atlas_web/static/index.html` and the `/` HTML endpoint remain a historical English demo: their old tab-only session wording and playback UI are not the live release interface.
 
-Every import runs the real pipeline: the deterministic parser, ingest, the Journey Graph, the timeline, the free windows, then the demo World and Discovery. The playback is one recorded run of that same pipeline.
+The current backend includes durable SQL trip sessions, configurable idle retention, per-request English/Russian presentation, header-based trip reads and bounded PDF text extraction. These are source changes tested locally; this document does not claim a server deployment, a real-device test or Google Play publication.
 
-| | |
+The real-world parser from `atlas_claude_parser_for_v0.2_2026-11-23.zip` is now integrated. Supported English/Russian airline and hotel layouts use the same deterministic path for pasted text and PDF text. A document with several flight segments produces one booking/card per segment. The supplied tests and additional integration regressions use invented confirmations; genuine customer documents remain a separate acceptance gate. This is not a claim that every airline or hotel format is supported. Exact verification results are recorded in `docs/google-play/validation-2026-11-23.md` at the repository root.
+
+The follow-up `atlas_claude_parser_quantities_2026-11-23.zip` corrects numeric false positives: decimal baggage weights and fees no longer invalidate an itinerary day header. Units and currency codes must match whole tokens, so `European` is not `EUR`. `24/7` is ignored as a date only in an explicit service/availability context; `Departure 24/7` and a bare ambiguous `24/7` remain unreadable. All ten supplied quantity/date tests are preserved. Additional parser and public text/PDF tests cover these boundaries without changing the HTTP schema, retention or storage behavior.
+
+## HTTP contract
+
+| Endpoint | Request and result |
 |---|---|
-| Code | `app/atlas_web/` (`app.py`, `intake.py`, `sessions.py`, `view.py`, `static/index.html`) |
-| Image | `Dockerfile.atlas` |
-| Deploy | `deploy/atlas_cloud_run.sh`, `deploy/cloudbuild.atlas.yaml` |
-| Gates | `tests/test_atlas_web.py`, `tests/test_atlas_demo.py` |
+| `POST /demo/import` | JSON `{session?, text, client_timezone?}` → `{session, understood, trip}`. Existing sample requests remain compatible for QA. |
+| `POST /demo/import/pdf` | Raw PDF bytes, `Content-Type: application/pdf`, optional `Authorization: Bearer <session>` and `X-Atlas-Timezone`; same import response. |
+| `GET /demo/trip` | `Authorization: Bearer <session>` → the current trip. Preferred browser route: the token is not in its URL. |
+| `GET /demo/trip/{session}` | Compatibility route only; reverse proxy and ASGI access logs must remain disabled. |
+| `POST /demo/reset` | JSON `{session}` → `{ok: true}` after revocation/deletion commits. Failure is not acknowledged as success. |
+| `GET /demo/sample` | Historical synthetic sample trip for QA. |
+| `GET /health` | Liveness only; does not prove deployment readiness. |
 
-## Endpoints
+`X-Atlas-Language: ru|en` overrides `Accept-Language`; English is the default. Generated import messages, import cards, attention notices and itinerary wording are translated. Structured `trip.items`, status codes, times, places, references and traveller-written facts are unchanged. Responses declare `Content-Language`, `Vary` and `Cache-Control: no-store`.
 
-| | |
-|---|---|
-| `GET /` | the page (import first, the 90-second demo second) |
-| `GET /demo/sample` | a new session holding the three sample bookings |
-| `POST /demo/import` | `{session?, text}` or `{session?, sample}` → what Atlas understood, plus the trip |
-| `GET /demo/trip/{session}` | the current trip picture |
-| `POST /demo/reset` | `{session}` → the session and everything in it are gone |
-| `GET /health` | liveness |
+`understood` remains an object for a single result and becomes an array for a multi-flight document. All segments of one document share a transaction: a later refusal or failure must not leave earlier segments committed. Unreadable documents leave the existing trip intact. Client-supplied `X-Atlas-Segment` selector headers are refused; that marker is internal to deterministic splitting, not a public import option.
 
-`sample` takes one of these values:
-- `flight`, `hotel`, `restaurant`;
-- `transfer` (the "Arrange transfer" step);
-- `flight_change` (the disruption step).
+Each `trip.bookings` row now includes an additive `key` matching the corresponding `trip.items[].key`. Clients must use this key to pair presentation rows and structured details. A booking reference can be shared by several flights and is not a unique item identifier. Missing provider and unknown status remain explicit missing/unknown facts, not inferred confirmations.
 
-The trip offers only the next step that makes sense, under **Try next**, labelled *Demo*.
+## Durable storage and retention
 
-## What a visitor sees
+Trip sessions use the shared database selected by `HOTELBOT_DATABASE_URL`. Only the SHA-256 hash of the random bearer token is stored in SQL. `HOTELBOT_ATLAS_MAX_SESSIONS` (default 200) limits process-local objects only: evicting a cached session does not delete its durable trip. The same token can reopen it after process restart or cache eviction, subject to the configured idle expiry.
 
-1. **The import card.** "Atlas understood this booking": the provider, the booking, the route, the date and the status. For an update it says what changed, for example "Departure moved from 09:15 to 11:15." A document Atlas already has is recognised as such.
-2. **An unknown format.** "Atlas can't read this booking format yet. No trip data was changed." Nothing is stored.
-3. **The trip:**
-   - the route and dates, and the bookings;
-   - **Needs attention**: missing transport, a connection that may no longer work, overlapping bookings;
-   - activities that fit the first free window the demo World covers;
-   - the plan for each day.
+After the complete plain-data trip view is materialized, its read transaction is ended before returning the response. This prevents a cached reader for one traveller from blocking another traveller's SQLite write. A failed view rolls back its transaction. This was reproduced with file-backed SQLite and then checked through real HTTP requests to a running Uvicorn server, in addition to the API regression tests; an in-memory test database alone did not expose the lock.
 
-The wording follows the rule that planned location is not observed location: "By your plan you are due at …".
+`HOTELBOT_ATLAS_SESSION_TTL_SECONDS` controls idle lifetime. Development keeps the historical 2700-second (45-minute) default. `HOTELBOT_ENV=prod` rejects startup unless both the retention setting and database URL are explicitly configured. A production SQLite URL must identify an absolute file path; deployers must mount that file on persistent storage. PostgreSQL also needs a provisioned durable service.
 
-## Privacy commitments (each one enforced in code and pinned by a test)
+The publisher has not approved a production retention value. For local evaluation, 90 days is `7776000` seconds. This is a proposal, not an enacted policy. Expiry cleanup currently runs when cached sessions are checked or an expired token is requested; it is not a wall-clock deletion scheduler for every dormant database row. Before publishing a policy promising deletion at a fixed elapsed time, deploy a periodic durable sweep or describe the actual cleanup timing.
 
-| Commitment | Where |
-|---|---|
-| Raw documents are never logged | Logs carry only the outcome and the kind. The 500 handler logs the exception type, never the body. The container runs with `--no-access-log`. Test: `test_raw_documents_are_never_logged_or_echoed`. |
-| Raw documents are never returned | Responses carry parsed facts only. Same test. |
-| Nothing is kept after the session | Each session is its own in-memory SQLite database. It ends on reset, after a 45-minute TTL, or when 200 sessions are open (the least recently used goes first). There is no disk and no shared database. Tests: `test_reset_deletes_the_session`, `test_sessions_expire`. |
-| Nothing is used for training, and nothing goes to an LLM | `app/atlas_web` imports no LLM client and no HTTP client. Unknown formats are refused, not "tried with a model". Test: `test_the_service_never_imports_an_llm_or_an_http_client`. |
-| One document is at most 150 KB | `intake.MAX_DOCUMENT_BYTES`; the response is 413 with a plain message. Test: `test_a_document_over_the_size_limit_is_refused`. |
-| Rate limits per visitor | 10 new sessions, 30 imports and 120 reads per minute; the response is 429. Keyed on the last `X-Forwarded-For` hop as Cloud Run passes it. This guards against casual overuse of a demo; it is **not a security boundary**, and the key is only as reliable as the platform's forwarding contract. Test: `test_requests_are_rate_limited_per_visitor`. |
-| HTML is reduced to safe text | Tags, scripts, styles, images and links are dropped before parsing. The page escapes every value it shows. Test: `test_html_email_is_reduced_to_text_before_parsing`. |
-| No outbound requests from document content | Nothing in a document is ever fetched. CSP on the page: `default-src 'self'`, a script nonce, `img-src 'self' data:`, `connect-src 'self'`; only Google Fonts may load from outside. Test: `test_the_page_forbids_outbound_loads_beyond_fonts`. |
-| The session token holds no personal data | It is 24 random bytes (`secrets.token_urlsafe`), kept only in the tab (`sessionStorage`). Test: `test_the_session_token_is_random_and_holds_no_personal_data`. |
+Reset physically deletes an ordinary anonymous trip and related synthetic records. If a trip has a real-world provider transaction, it revokes browser access but retains the obligation and audit trail required for reconciliation/cancellation. Reset is not a cancellation request and does not claim all such records are erased.
 
-## Run it locally
+The new frontend stores the bearer token in `localStorage`, so it survives closing and reopening the browser/app. This is anonymous device access, not account login or cross-device recovery. Deleting browser data removes that device's access. The frontend handles local offline snapshots separately and clears them only as documented in its reset flow.
 
-```
-uvicorn app.atlas_web.app:create_app --factory --port 8080
-# or the production image:
-docker build -f Dockerfile.atlas -t atlas-demo . && docker run -p 8080:8080 atlas-demo
+## PDF import
+
+PDF input never goes to a model, cloud OCR service or external document processor. A short-lived Python process extracts selectable text with pinned `pypdf==7.1.1`; it never writes the file to disk. The extracted text passes through the same HTML/text sanitizer and deterministic intake as pasted text. Stored records use `retain_raw=False`: the full source body and PDF bytes are not persisted. Structured facts, hashes, and observation provenance may remain in SQL.
+
+Limits: 5 MiB input, 20 pages, 150 KiB extracted UTF-8 text, 4 MiB decompression/content stream bounds, 8-second outer timeout, and at most two extraction workers per app process. Linux workers also enforce a 512 MiB address-space ceiling, a 6-second CPU limit and disabled core dumps. Timeout/cancellation terminates the worker. Warnings and parser exceptions are suppressed so document contents do not enter logs.
+
+Encrypted files, image-only scans, malformed PDFs, excessive text/pages and timeouts return fixed errors. No OCR, embedded-file extraction, active content or network fetching is performed. Complex reading order can still prevent recognition. Successful text extraction alone is not proof of a correct booking import.
+
+## Privacy and operational claims
+
+- Raw source documents are not returned by Atlas Web and full bodies/PDF bytes are not stored by this entry point. Parsed facts and provenance are retained according to the trip policy.
+- Normal application logging contains outcome/kind/source only. Unhandled endpoint errors log a route template and exception class, never an exception message, token URL or traceback.
+- Run Uvicorn with `--no-access-log`. Disable nginx access/error logging on private Atlas paths; audit CDN/load-balancer/service logs separately. Source configuration alone does not prove the live stack is private.
+- No LLM fallback is enabled. Connecting a model would require a new owner decision and honest policy/data-safety changes.
+- The historical sample world is synthetic and covers Kotor Old Town; the app does not claim a global inventory of activities or live airline monitoring.
+
+## Local run
+
+```bash
+python -m pip install -r requirements-dev.txt
+python -m uvicorn app.atlas_web.app:create_app --factory --host 127.0.0.1 --port 8091 --no-access-log
 ```
 
-## Deploy to Cloud Run
+For persistent evaluation, configure the database on a durable path and explicitly choose the retention value. Production setup is documented in the repository's deployment/release instructions.
 
-```
-gcloud auth login
-PROJECT=<project-id> deploy/atlas_cloud_run.sh                  # region europe-west1 by default
-PROJECT=<project-id> MIN_INSTANCES=1 deploy/atlas_cloud_run.sh  # demo day: no cold start
-```
+`deploy/atlas_cloud_run.sh` is a historical demo script. It does not provision persistent SQL storage and is not the production route for the traveller app. Container restarts/scale-to-zero can lose a database kept only on the container filesystem; one instance or session affinity does not solve that.
 
-The script runs these steps:
-1. It enables Cloud Run, Cloud Build and Artifact Registry.
-2. It builds `Dockerfile.atlas` in Cloud Build.
-3. It deploys an unauthenticated service with **max 1 instance and session affinity**. Sessions live in memory, so a second instance would not see a visitor's trip.
-4. It prints the `*.run.app` URL and checks `/health`.
+## Verification targets
 
-With `MIN_INSTANCES=0`, an idle service scales to zero. That also ends every session, which is acceptable for a demo. Use `1` for the presentation.
-
-## Custom domain: atlas.korsakovgroup.com
-
-The apex `korsakovgroup.com` is served by GitHub Pages (`CNAME` at the repository root). A subdomain record does not touch it.
-
-1. Verify the domain for the Google account once: `gcloud domains verify korsakovgroup.com` (Search Console, a TXT record).
-2. Create the mapping:
-   ```
-   gcloud beta run domain-mappings create --service atlas-demo \
-     --domain atlas.korsakovgroup.com --region europe-west1
-   ```
-3. At the DNS provider for korsakovgroup.com, add `atlas  CNAME  ghs.googlehosted.com.`
-4. Google issues the HTTPS certificate on its own; that usually takes 15–60 minutes.
-
-Until DNS is ready, the `*.run.app` URL is the public demo.
-
-## Release check (incognito)
-
-1. Open the URL and press **Use sample bookings**. Expect London → Podgorica → Kotor, 18–21 October, and **Missing transport**.
-2. Press **Arrange transfer**. Expect no issues, free time 16:30–19:30, and "You have 3 hours before dinner. Here are 3 things that actually fit."
-3. Press **Simulate a flight change**. Expect "Departure moved from 09:15 to 11:15." and **Transfer needs rebooking**.
-4. Press **Start over**, use the *Demo Air booking confirmation* chip (or paste that e-mail), and press **Import**. Expect "Demo Air · Flight DM1432, London → Podgorica, 18 Oct, Confirmed".
-5. Paste any other text. Expect "Atlas can't read this booking format yet."
-6. Use **Watch the 90-second demo**, with **Show narration** for the pitch (or open `/#narration`).
-
-## Known limits of 1.0 (deliberate)
-
-- **Formats.** Only Atlas's deterministic formats are read: the Demo Air, hotel, DemoTable and Demo Transfers e-mails. Real airline and hotel formats, Gmail and booking APIs are out of scope for this release.
-- **Instances.** One instance. Sessions do not survive a restart, a redeploy or scale-to-zero.
-- **The demo World.** It is synthetic and covers Kotor Old Town only. Free windows elsewhere are computed, but no activities are suggested.
-- **Fonts.** They load from Google Fonts. Without them the page falls back to system faces.
+- Entire previous backend test suite, including English view golden responses.
+- `test_atlas_durable_sessions.py`: restart/next-day recovery, cache-only eviction, cross-worker deletion/activity.
+- `test_atlas_storage_settings.py`: explicit production retention and durable URL requirements.
+- `test_atlas_session_cleanup.py`: ordinary/synthetic deletion and conservative retention of real obligations.
+- `test_atlas_pdf_import.py`: accepted synthetic text PDFs, existing-trip import, malformed/encrypted/scanned/oversized rejection, true subprocess timeout, no raw retention.
+- `test_atlas_localization.py`: language selection, Russian display, unchanged facts, multiple import-card arrays.
+- `test_atlas_missing_provider.py`: missing provider and unknown status render without invented confirmation.
+- `test_atlas_error_privacy.py`: errors do not expose bearer tokens to application/ASGI logs.
+- `test_realworld_parsers.py`: synthetic English/Russian airline/hotel layouts, strict dates and segment boundaries, evidence and existing fixture compatibility.
+- `test_atlas_realworld_import.py`: multi-flight text/PDF, duplicate imports, shared trip and refusal behavior.
+- Additional document transaction tests: rollback after a later failure/refusal, rejection of public internal selectors and failed splitting. Exact filenames and results are in the validation report.
 
 ## Public View API v2 (additive)
 
-v2 adds four fields inside `trip`. Everything that existed in v1 stays byte-identical: `tests/golden/atlas_web_v1.json` pins it, and `tests/test_atlas_view_v2.py` checks it. The fields are structured data (ISO times, IANA zones, item keys, reason codes); presenting them is the frontend's job. No Journey Graph rule changed. The code is in `app/atlas_web/view_v2.py`.
+v2 adds structured fields inside `trip`. For the default English locale, the original v1 field values remain stable: `tests/golden/atlas_web_v1.json` pins that projection, and `tests/test_atlas_view_v2.py` checks it. The parser integration also adds the matching `key` to each legacy booking row, as described above. The fields are structured data (ISO times, IANA zones, item keys, reason codes); presenting them is the frontend's job. No Journey Graph rule changed. The code is in `app/atlas_web/view_v2.py`.
 
 | Field | What it holds |
 |---|---|

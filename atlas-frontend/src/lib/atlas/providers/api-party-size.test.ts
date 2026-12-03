@@ -2,13 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiAtlasProvider } from "./api";
 
 afterEach(() => {
-  window.sessionStorage.clear();
+  window.localStorage.clear();
   vi.unstubAllGlobals();
 });
 
 describe("party size clarification", () => {
   it("sends party size to Python Atlas", async () => {
-    window.sessionStorage.setItem("atlas.session", "session-test");
+    window.localStorage.setItem("atlas.session", "session-test");
 
     const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
       new Response(

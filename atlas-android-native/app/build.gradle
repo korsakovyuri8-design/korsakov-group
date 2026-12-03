@@ -1,0 +1,85 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Signing is opt-in. Secrets are read from the process environment, never from
+// checked-in properties or CLI arguments. Unsigned builds remain the CI default.
+def signReleaseValue = providers.environmentVariable('ATLAS_ANDROID_SIGN_RELEASE').orElse('false').get()
+if (!(signReleaseValue in ['true', 'false'])) {
+    throw new GradleException('ATLAS_ANDROID_SIGN_RELEASE must be true or false')
+}
+def signRelease = signReleaseValue == 'true'
+def uploadSigning = [:]
+if (signRelease) {
+    ['ATLAS_ANDROID_KEYSTORE', 'ATLAS_ANDROID_KEYSTORE_PASSWORD',
+     'ATLAS_ANDROID_KEY_ALIAS', 'ATLAS_ANDROID_KEY_PASSWORD'].each { name ->
+        def value = providers.environmentVariable(name).orNull
+        if (value == null || value.isEmpty()) {
+            throw new GradleException('Missing signing environment variable: ' + name)
+        }
+        uploadSigning[name] = value
+    }
+    def keyPath = new File(uploadSigning.ATLAS_ANDROID_KEYSTORE)
+    if (!keyPath.isAbsolute() || !keyPath.isFile()) {
+        throw new GradleException('Upload keystore must be an existing absolute file path')
+    }
+    def checkout = rootProject.projectDir.parentFile.canonicalFile.toPath()
+    if (keyPath.absoluteFile.toPath().normalize().startsWith(checkout)
+            || keyPath.canonicalFile.toPath().startsWith(checkout)) {
+        throw new GradleException('Keep the upload keystore outside the source checkout')
+    }
+}
+
+android {
+    namespace 'com.korsakovgroup.atlas'
+    compileSdk 36
+    buildToolsVersion '35.0.0'
+
+    defaultConfig {
+        applicationId 'com.korsakovgroup.atlas'
+        minSdk 24
+        targetSdk 36
+        versionCode 7
+        versionName '0.4.0'
+    }
+
+    signingConfigs {
+        if (signRelease) {
+            upload {
+                storeFile new File(uploadSigning.ATLAS_ANDROID_KEYSTORE)
+                storePassword uploadSigning.ATLAS_ANDROID_KEYSTORE_PASSWORD
+                keyAlias uploadSigning.ATLAS_ANDROID_KEY_ALIAS
+                keyPassword uploadSigning.ATLAS_ANDROID_KEY_PASSWORD
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+            versionNameSuffix '-debug'
+            resValue 'string', 'app_name', 'Atlas Native (Debug)'
+        }
+        release {
+            // Play re-signs the uploaded bundle with the Play App Signing key.
+            signingConfig = signRelease ? signingConfigs.upload : null
+            minifyEnabled false
+            resValue 'string', 'app_name', 'Atlas'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError true
+        checkReleaseBuilds true
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}

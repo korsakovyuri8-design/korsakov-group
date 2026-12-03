@@ -1,3 +1,4 @@
+import { t } from "@/lib/atlas/i18n";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, CarFront, Clock3 } from "lucide-react";
@@ -20,10 +21,10 @@ function duration(minutes: number) {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
 
-  if (!h) return `${m} min`;
-  if (!m) return `${h} h`;
+  if (!h) return `${m} ${t("min")}`;
+  if (!m) return `${h} ${t("h")}`;
 
-  return `${h} h ${m} min`;
+  return `${h} ${t("h")} ${m} ${t("min")}`;
 }
 
 function geographySources(route: RoutePlan) {
@@ -92,7 +93,7 @@ export function RoutePlanCard({
       setError(
         e instanceof Error
           ? e.message
-          : "Atlas couldn't calculate the road route right now.",
+          : t("Atlas couldn't calculate the road route right now."),
       );
     } finally {
       setBusy(false);
@@ -104,7 +105,7 @@ export function RoutePlanCard({
 
     return (
       <section className="mx-5 mt-9 md:mx-10">
-        <h2 className="eyebrow mb-3">Route to your plan</h2>
+        <h2 className="eyebrow mb-3">{t("Route to your plan")}</h2>
 
         <div className="surface p-5">
           <div className="flex gap-3">
@@ -114,13 +115,13 @@ export function RoutePlanCard({
 
             <div>
               <p className="font-display text-2xl">
-                Atlas can calculate the road route.
-              </p>
+                {t(" Atlas can calculate the road route. ")}</p>
 
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                You have supplied an origin, destination and arrival deadline.
-                The estimate will not be treated as a transport booking.
-              </p>
+                {t(" You have supplied an origin, destination and arrival deadline. The estimate will not be treated as a transport booking. ")}</p>
+
+              <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+                {t("To calculate the route, Atlas sends the start and destination coordinates to OSRM. Ticket and booking text is not sent to that service.")}</p>
 
               <button
                 type="button"
@@ -128,7 +129,7 @@ export function RoutePlanCard({
                 onClick={() => void calculate()}
                 className="mt-4 rounded-xl bg-foreground px-4 py-2 text-sm font-medium text-background disabled:opacity-50"
               >
-                {busy ? "Calculating…" : "Calculate route"}
+                {busy ? t("Calculating…") : t("Calculate route")}
               </button>
             </div>
           </div>
@@ -148,7 +149,7 @@ export function RoutePlanCard({
 
   return (
     <section className="mx-5 mt-9 md:mx-10">
-      <h2 className="eyebrow mb-3">Route to your plan</h2>
+      <h2 className="eyebrow mb-3">{t("Route to your plan")}</h2>
 
       <div className="surface p-5">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -159,14 +160,14 @@ export function RoutePlanCard({
 
         <div className="mt-5 grid grid-cols-2 gap-4 border-y border-border py-5">
           <div>
-            <p className="eyebrow">Leave by</p>
+            <p className="eyebrow">{t("Leave by")}</p>
             <p className="time mt-1 text-3xl">
               {hm(route.leaveByLocal)}
             </p>
           </div>
 
           <div>
-            <p className="eyebrow">Arrive by</p>
+            <p className="eyebrow">{t("Arrive by")}</p>
             <p className="time mt-1 text-3xl">
               {hm(route.arriveByLocal)}
             </p>
@@ -174,7 +175,7 @@ export function RoutePlanCard({
         </div>
 
         <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
-          <span>{route.distanceKm.toFixed(1)} km</span>
+          <span>{route.distanceKm.toFixed(1)} {t("km")}</span>
 
           <span className="inline-flex items-center gap-1.5">
             <Clock3 className="size-3.5" />
@@ -182,23 +183,22 @@ export function RoutePlanCard({
           </span>
 
           <span>
-            +{route.planningBufferMinutes} min Atlas buffer
-          </span>
+            +{route.planningBufferMinutes} {t(" min Atlas buffer ")}</span>
         </div>
 
         <div className="mt-4 border-t border-border pt-3 text-xs text-muted-foreground">
-          Estimate · {route.trafficLive ? "live traffic" : "no live traffic"}
-          {route.providerGuarantee ? "" : " · not guaranteed by provider"}
+          {t(" Estimate · ")}{route.trafficLive ? t("live traffic") : t("no live traffic")}
+          {route.providerGuarantee ? "" : t(" · not guaranteed by provider")}
         </div>
 
         {(hasCityLocations || sources.length > 0) && (
           <div className="mt-2 space-y-1 text-xs text-muted-foreground">
-            {hasCityLocations && <p>City locations are approximate.</p>}
+            {hasCityLocations && <p>{t("City locations are approximate.")}</p>}
             {sources.map(([key, source]) => (
               <p key={key}>
-                Geographic data: {sourceLink(source.sourceAttribution, source.sourceUrl)}
+                {t(" Geographic data: ")}{sourceLink(source.sourceAttribution, source.sourceUrl)}
                 {source.sourceLicense && <> · {sourceLink(source.sourceLicense, source.sourceLicenseUrl)}</>}
-                {source.sourceModified === true && " · adapted by Atlas"}
+                {source.sourceModified === true && t(" · adapted by Atlas")}
               </p>
             ))}
           </div>
@@ -206,9 +206,8 @@ export function RoutePlanCard({
 
         {transportNeed && (
           <div className="mt-4 rounded-xl bg-secondary px-3 py-2 text-sm">
-            <strong>Transport is still not booked.</strong>{" "}
-            Atlas calculated a route; it did not create a reservation.
-          </div>
+            <strong>{t("Transport is still not booked.")}</strong>{" "}
+            {t(" Atlas calculated a route; it did not create a reservation. ")}</div>
         )}
       </div>
     </section>

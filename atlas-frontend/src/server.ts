@@ -1,8 +1,9 @@
 import "./lib/error-capture";
 
-import { consumeLastCapturedError } from "./lib/error-capture";
+import { consumeLastCapturedError, logAtlasServerError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { sitemapResponse } from "./lib/revenue/transferRoutes";
+import { privacyResponse } from "./lib/privacy/runtime";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -21,7 +22,7 @@ async function getServerEntry(): Promise<ServerEntry> {
 
 // h3 swallows in-handler throws into a normal 500 Response with body
 // {"unhandled":true,"message":"HTTPError"} — try/catch alone never fires for those.
-async function normalizeCatastrophicSsrResponse(response: Response): Promise<Response> {
+async function normalizeCatastrophicSsrResponse(response: Response, language: string): Promise<Response> {
   if (response.status < 500) return response;
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.includes("application/json")) return response;
@@ -29,10 +30,11 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
   const body = await response.clone().text();
   if (!isH3SwallowedErrorBody(body)) return response;
 
-  console.error(consumeLastCapturedError() ?? new Error(`h3 swallowed SSR error: ${body}`));
-  return new Response(renderErrorPage(), {
+  consumeLastCapturedError();
+  logAtlasServerError(new Error("SSR response failed"));
+  return new Response(renderErrorPage(language), {
     status: 500,
-    headers: { "content-type": "text/html; charset=utf-8" },
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer" },
   });
 }
 
@@ -53,12 +55,19 @@ export default {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       if (response.status === 404) response.headers.set("X-Robots-Tag", "noindex");
-      return await normalizeCatastrophicSsrResponse(response);
+      // A Web Share Target request can contain private booking text in the
+      // query. The router may serialize the original location into SSR HTML.
+      if (new URL(request.url).pathname === "/import") {
+        response.headers.set("Cache-Control", "no-store");
+        response.headers.set("Referrer-Policy", "no-referrer");
+      }
+      const normalized = await normalizeCatastrophicSsrResponse(response, request.headers.get("accept-language") ?? "");
+      return privacyResponse(normalized, new URL(request.url).pathname);
     } catch (error) {
-      console.error(error);
-      return new Response(renderErrorPage(), {
+      logAtlasServerError(error);
+      return new Response(renderErrorPage(request.headers.get("accept-language") ?? ""), {
         status: 500,
-        headers: { "content-type": "text/html; charset=utf-8" },
+        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer" },
       });
     }
   },

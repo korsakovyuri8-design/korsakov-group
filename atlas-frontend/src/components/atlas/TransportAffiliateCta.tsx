@@ -1,3 +1,4 @@
+import { t } from "@/lib/atlas/i18n";
 import { ExternalLink } from "lucide-react";
 
 import { configuredRevenueOffers } from "@/components/atlas/RevenuePanel";
@@ -19,14 +20,11 @@ export function TransportAffiliateCta() {
         affiliate
         className="inline-flex items-center gap-2 rounded-xl bg-foreground px-4 py-2 text-sm font-medium text-background"
       >
-        Check live transfer prices
-        <ExternalLink aria-hidden="true" className="size-3.5" />
+        {t(" Check live transfer prices ")}<ExternalLink aria-hidden="true" className="size-3.5" />
       </RevenueOutboundLink>
 
       <p className="mt-2 max-w-md text-xs leading-relaxed text-muted-foreground">
-        Live price, availability and booking are confirmed on Kiwitaxi.
-        Atlas may earn a commission if you book through this link.
-      </p>
+        {t(" Live price, availability and booking are confirmed on Kiwitaxi. Atlas may earn a commission if you book through this link. ")}</p>
     </div>
   );
 }

@@ -13,9 +13,14 @@ die() {
   exit 1
 }
 
-for cmd in git rsync curl systemctl node; do
+for cmd in git rsync curl systemctl node ss python3 sha256sum; do
   command -v "$cmd" >/dev/null || die "missing command: $cmd"
 done
+
+# This is public, explicitly approved policy JSON, never the backend .env file.
+PRIVACY_POLICY_FILE="${ATLAS_PRIVACY_POLICY_FILE:-}"
+[[ "$PRIVACY_POLICY_FILE" == /* && -r "$PRIVACY_POLICY_FILE" ]] \
+  || die "set ATLAS_PRIVACY_POLICY_FILE to an absolute readable policy JSON path"
 
 BUN="$(command -v bun || true)"
 if [[ -z "$BUN" && -x /root/.bun/bin/bun ]]; then
@@ -67,6 +72,20 @@ rsync -a \
 
 cd "$DEST"
 
+# Read only the validated integer from the running backend process. The probe
+# never prints a DSN, token or the rest of the backend environment. Do not source
+# /etc/atlas/atlas.env into this shell or into bun install/build.
+BACKEND_TTL="$(python3 "$REPO/scripts/check-atlas-deployment.py" --backend-ttl-only)" \
+  || die "cannot verify the running production backend retention period"
+[[ "$BACKEND_TTL" =~ ^[0-9]+$ ]] || die "backend retention probe returned invalid output"
+POLICY_SHA="$(sha256sum < "$PRIVACY_POLICY_FILE")"
+privacy_gate() {
+  ATLAS_PRIVACY_POLICY_FILE="$PRIVACY_POLICY_FILE" \
+    HOTELBOT_ATLAS_SESSION_TTL_SECONDS="$BACKEND_TTL" \
+    node scripts/check-privacy-policy.mjs --require-published --check-retention-env
+}
+privacy_gate || die "privacy policy is not ready for this backend"
+
 echo "=== INSTALL ==="
 "$BUN" install --frozen-lockfile
 
@@ -74,7 +93,10 @@ echo "=== TEST ==="
 "$BUN" run test
 
 echo "=== BUILD ==="
-"$BUN" run build
+ATLAS_PRIVACY_POLICY_FILE="$PRIVACY_POLICY_FILE" \
+  ATLAS_PRIVACY_REQUIRE_PUBLISHED=true \
+  HOTELBOT_ATLAS_SESSION_TTL_SECONDS="$BACKEND_TTL" \
+  VITE_ATLAS_PROVIDER=api VITE_ATLAS_API_BASE="" "$BUN" run build
 
 test -f "$DEST/.output/server/index.mjs" \
   || die "build produced no server entrypoint"
@@ -90,7 +112,7 @@ fi
 chown -R atlasfrontend:atlasfrontend "$DEST"
 
 # Smoke-test the new release before touching production.
-if ss -ltn | grep -q ":${SMOKE_PORT} "; then
+if ss -ltn | awk -v port=":${SMOKE_PORT}" '$4 ~ (port "$") { found=1 } END { exit !found }'; then
   die "smoke port ${SMOKE_PORT} is already in use"
 fi
 
@@ -109,12 +131,22 @@ smoke_cleanup() {
   wait "$SMOKE_PID" 2>/dev/null || true
 }
 
+privacy_smoke() {
+  local origin="$1" path code
+  for path in '/privacy' '/privacy?lang=ru'; do
+    # Do not follow redirects or accept a draft's 503; both languages must be 200.
+    code="$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "$origin$path")" || return 1
+    [[ "$code" == 200 ]] || return 1
+  done
+}
+
 SMOKE_OK=0
 
 for _ in $(seq 1 30); do
   if curl -fsS \
     -o /dev/null \
-    "http://127.0.0.1:${SMOKE_PORT}/"; then
+    "http://127.0.0.1:${SMOKE_PORT}/" \
+    && privacy_smoke "http://127.0.0.1:${SMOKE_PORT}"; then
     SMOKE_OK=1
     break
   fi
@@ -131,6 +163,14 @@ fi
 rm -f "$SMOKE_LOG"
 
 echo "PRE_SWITCH_SMOKE=OK"
+
+# A backend restart or policy edit during installation/build must not publish a
+# page whose declared retention no longer matches the running service.
+CURRENT_BACKEND_TTL="$(python3 "$REPO/scripts/check-atlas-deployment.py" --backend-ttl-only)" \
+  || die "cannot recheck running backend retention before switch"
+[[ "$CURRENT_BACKEND_TTL" == "$BACKEND_TTL" ]] || die "backend retention changed during build"
+[[ "$(sha256sum < "$PRIVACY_POLICY_FILE")" == "$POLICY_SHA" ]] || die "policy changed during build"
+privacy_gate || die "privacy policy failed the pre-switch gate"
 
 # Atomic symlink replacement.
 NEXT="$BASE/current.next.$$"
@@ -152,7 +192,8 @@ LIVE_OK=0
 
 for _ in $(seq 1 20); do
   if systemctl is-active --quiet "$SERVICE" \
-    && curl -fsS -o /dev/null http://127.0.0.1:8092/; then
+    && curl -fsS -o /dev/null http://127.0.0.1:8092/ \
+    && privacy_smoke http://127.0.0.1:8092; then
     LIVE_OK=1
     break
   fi
@@ -175,7 +216,8 @@ if [[ "$LIVE_OK" != 1 ]]; then
   exit 1
 fi
 
-curl -fsS -o /dev/null https://atlas.korsakovgroup.com/ \
+{ curl -fsS -o /dev/null https://atlas.korsakovgroup.com/ \
+  && privacy_smoke https://atlas.korsakovgroup.com; } \
   || {
     echo "Public smoke failed; rolling back" >&2
 

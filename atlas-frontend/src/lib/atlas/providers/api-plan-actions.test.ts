@@ -14,7 +14,7 @@ const EMPTY_TRIP = {
 };
 
 afterEach(() => {
-  window.sessionStorage.clear();
+  window.localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -39,7 +39,7 @@ function mockFetch() {
 
 describe("Atlas plan clarification actions", () => {
   it("sends the place-role answer to Python Atlas", async () => {
-    window.sessionStorage.setItem("atlas.session", "session-test");
+    window.localStorage.setItem("atlas.session", "session-test");
     const fetchMock = mockFetch();
 
     await ApiAtlasProvider.answerPlaceRole?.(
@@ -59,7 +59,7 @@ describe("Atlas plan clarification actions", () => {
   });
 
   it("sends stay intent to Python Atlas", async () => {
-    window.sessionStorage.setItem("atlas.session", "session-test");
+    window.localStorage.setItem("atlas.session", "session-test");
     const fetchMock = mockFetch();
 
     await ApiAtlasProvider.answerStayIntent?.(
@@ -79,7 +79,7 @@ describe("Atlas plan clarification actions", () => {
   });
 
   it("sends stated origin to Python Atlas", async () => {
-    window.sessionStorage.setItem("atlas.session", "session-test");
+    window.localStorage.setItem("atlas.session", "session-test");
     const fetchMock = mockFetch();
 
     await ApiAtlasProvider.answerOrigin?.(

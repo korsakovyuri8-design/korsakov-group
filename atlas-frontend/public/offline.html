@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow"><title>Atlas · Offline</title>
+<style>
+:root{color-scheme:light;background:#f7f4eb;color:#102c39;font:16px system-ui,sans-serif}*{box-sizing:border-box}body{margin:0;padding:calc(24px + env(safe-area-inset-top)) 20px calc(32px + env(safe-area-inset-bottom))}main{max-width:740px;margin:auto}.brand{font-weight:700;letter-spacing:.13em;font-size:.85rem}h1{font-size:2.1rem;line-height:1.1;font-family:Georgia,serif;font-weight:400}h2{font-size:1.25rem}h3{font-size:1.05rem;margin:0 0 8px}p{line-height:1.55;overflow-wrap:anywhere}.note{padding:18px;border:1px solid #d8c99d;background:#fff9e6;border-radius:14px}.card{padding:18px;background:#fffdf7;border:1px solid #dfdfd7;border-radius:14px;margin:12px 0}.meta{color:#58676b;font-size:.9rem}button{background:#102c39;color:#fff;border:0;border-radius:10px;padding:13px 20px;font:inherit;cursor:pointer;margin:16px 0}dl>div{display:flex;justify-content:space-between;gap:18px;padding:8px 0;border-top:1px solid #ecebe4}dt{color:#58676b}dd{margin:0;text-align:right;overflow-wrap:anywhere;max-width:70%}#share{white-space:pre-wrap;overflow-wrap:anywhere}footer{font-size:.8rem;color:#58676b;margin-top:28px}
+</style>
+</head>
+<body><main>
+<p class="brand">KORSAKOV ATLAS</p>
+<h1 id="heading">Your saved trip</h1>
+<p id="notice" class="note"></p>
+<p id="saved" class="meta"></p>
+<button type="button" id="reload">Reconnect and reload</button>
+<section id="share-section" hidden><h2 id="share-heading"></h2><p id="share-note" class="meta"></p><p id="share" class="card"></p></section>
+<section id="trip"></section><footer id="privacy"></footer>
+</main>
+<script>
+(function(){"use strict";
+ var ru=false;try{ru=(localStorage.getItem("atlas.language")||navigator.language||"en").toLowerCase().indexOf("ru")===0}catch(e){ru=(navigator.language||"en").toLowerCase().indexOf("ru")===0}document.documentElement.lang=ru?"ru":"en";
+ function text(id,en,rus){document.getElementById(id).textContent=ru?rus:en}
+ text("heading","Your saved trip","Сохранённая поездка");text("notice","You are offline. This is the last copy saved on this device. Times and booking changes may be outdated. Connect to update or edit.","Нет соединения. Это последняя копия на устройстве. Время и изменения бронирований могут устареть. Для обновления и редактирования нужен интернет.");
+ text("reload","Reconnect and reload","Подключиться и обновить");text("privacy","The saved copy is kept on this device. Deleting the trip in Atlas also removes this copy.","Копия хранится на этом устройстве. Удаление поездки в Atlas удаляет и эту копию.");
+ window.addEventListener("storage",function(event){if(event.key==="atlas.session"||event.key===null)location.reload()});
+ document.getElementById("reload").addEventListener("click",function(){location.reload()});
+ function el(tag,value,parent,cls){var node=document.createElement(tag);node.textContent=typeof value==="string"?value:String(value||"");if(cls)node.className=cls;parent.appendChild(node);return node}
+ // Keep incoming shared text only in this page's memory, strip its URL immediately.
+ try{if(location.pathname==="/import"){var u=new URL(location.href),q=u.searchParams,h=new URLSearchParams(u.hash.slice(1)),parts=["title","text","url"].map(function(k){var v=h.get("share_"+k)||q.get(k)||"";q.delete(k);h.delete("share_"+k);return v}),shared=parts.filter(Boolean).join("\n");u.hash=h.toString();history.replaceState(history.state,"",u.pathname+u.search+u.hash);if(shared){document.getElementById("share-section").hidden=false;text("share-heading","Shared text","Полученный текст");text("share-note","Import needs an internet connection. Copy this text before reloading; it is not saved.","Для добавления нужен интернет. Скопируйте текст перед обновлением: он не сохраняется.");document.getElementById("share").textContent=shared.length<=153600?shared:(ru?"Текст слишком длинный. Откройте исходное подтверждение.":"Text is too long. Open the original confirmation.")}}}catch(e){}
+ var root=document.getElementById("trip"),value;
+ try{var raw=localStorage.getItem("atlas.offline.v1");if(!raw||raw.length>1048576)throw 0;value=JSON.parse(raw);if(value.version!==1||value.token!==localStorage.getItem("atlas.session")||value.state.session!=="active"||!Array.isArray(value.state.trip.items)||!Number.isFinite(Date.parse(value.savedAt)))throw 0;}catch(e){el("p",ru?"Сохранённой поездки на этом устройстве нет. Подключитесь к интернету и откройте Atlas.":"There is no saved trip on this device. Connect to the internet and open Atlas.",root);return;}
+ var trip=value.state.trip;document.getElementById("saved").textContent=(ru?"Последнее сохранение: ":"Last saved: ")+new Date(value.savedAt).toLocaleString(ru?"ru-RU":"en-GB");el("h2",trip.title,root);if(trip.dates)el("p",trip.dates,root,"meta");if(Array.isArray(trip.route))el("p",trip.route.join(" → "),root);
+ var states=ru?{confirmed:"Подтверждено",planned:"Запланировано",tentative:"Не подтверждено",changed:"Изменено",cancelled:"Отменено",missing:"Отсутствует",attention:"Требует внимания",paused:"Приостановлено",listed:"Указано"}:{};
+ var seen=new Set(),items=(Array.isArray(trip.bookings)?trip.bookings:[]).concat(trip.items);items.forEach(function(item){if(!item||seen.has(item.id))return;seen.add(item.id);var card=el("article","",root,"card");el("h3",item.title,card);el("p",[item.day,item.start&&item.start+(item.end?"–"+item.end:""),states[item.status]||item.status].filter(Boolean).join(" · "),card,"meta");if(item.subtitle)el("p",item.subtitle,card);if(item.provider)el("p",item.provider,card);if(item.reference)el("p",(ru?"Номер брони: ":"Reference: ")+item.reference,card);if(Array.isArray(item.facts)){var dl=el("dl","",card);item.facts.forEach(function(f){var row=el("div","",dl);el("dt",f.label,row);el("dd",f.value,row)})}});
+ if(Array.isArray(trip.issues)&&trip.issues.length){el("h2",ru?"Требует внимания":"Needs attention",root);trip.issues.forEach(function(issue){var card=el("article","",root,"card");el("h3",issue.title,card);el("p",issue.what,card)})}
+})();
+</script></body></html>
