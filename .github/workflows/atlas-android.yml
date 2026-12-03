@@ -1,17 +1,7 @@
 name: Atlas Android
 
+# Historical TWA/web workflow retained as manual-only; the release gate is atlas-unified-ci.yml.
 on:
-  pull_request:
-    paths:
-      - 'atlas-android/**'
-      - '.github/workflows/atlas-android.yml'
-  push:
-    branches:
-      - 'atlas/google-play-v1'
-      - 'atlas/android-launch-fix-2026-12-03'
-    paths:
-      - 'atlas-android/**'
-      - '.github/workflows/atlas-android.yml'
   workflow_dispatch:
 
 permissions:
