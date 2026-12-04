@@ -138,3 +138,46 @@ def test_api_saves_ru_statement_without_a_booking():
         assert plans[0]["detail"]["place"] == "Грузия"
         assert plans[0]["detail"]["timing_text"] == "через неделю"
         assert plans[0]["detail"]["note"] == "Тбилиси и Батуми"
+
+
+def test_russian_plan_keeps_a_calendar_date_the_guest_wrote():
+    cases = {
+        "Хочу поехать в Самарканд 16 января 2027": ("Самарканд", "16 January 2027", "16 января 2027"),
+        "Лечу в Стамбул 12 февраля 2027 года.": ("Стамбул", "12 February 2027", "12 февраля 2027 года"),
+        "Поеду в Грузию с 3 по 9 мая": ("Грузия", "3–9 May", "с 3 по 9 мая"),
+    }
+    for phrase, (place, date_text, evidence) in cases.items():
+        raw = intake.prepare(phrase)
+        parsed = plan.parse(raw)
+        assert parsed is not None and parsed.kind == "plan", phrase
+        facts = {field: (value, line) for field, value, line in parsed.observations}
+        assert facts["place"][0] == place
+        assert facts["date_text"] == (date_text, evidence)
+        assert "provider" not in facts and "booking_reference" not in facts
+        assert intake.recognise(raw) == "plan_statement"
+
+
+def test_russian_plan_does_not_guess_from_loose_numbers():
+    for phrase in ("Поеду в Ташкент 2027", "Еду в отель 5 звезд"):
+        assert plan.parse(intake.prepare(phrase)) is None
+
+
+def test_dated_russian_plan_round_trips_through_live_api():
+    store = SessionStore(ttl_seconds=3600)
+    try:
+        with TestClient(create_app(store=store)) as client:
+            response = client.post(
+                "/demo/import",
+                headers={"X-Atlas-Language": "ru"},
+                json={"text": "Хочу поехать в Самарканд 16 января 2027", "client_timezone": "Asia/Tashkent"},
+            )
+            assert response.status_code == 200
+            body = response.json()
+            assert body["understood"]["kind"] == "plan"
+            assert body["trip"]["bookings"] == []
+            plans = [i for i in body["trip"]["items"] if i["kind"] == "plan"]
+            assert len(plans) == 1 and plans[0]["status"] == "stated"
+            assert plans[0]["detail"]["place"] == "Самарканд"
+            assert plans[0]["detail"]["date_text"] == "16 January 2027"
+    finally:
+        store.close()

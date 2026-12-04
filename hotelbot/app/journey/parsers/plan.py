@@ -109,8 +109,21 @@ def _rest_after_intent(text: str) -> tuple[str | None, str | None]:
 # Conservative RU travel-intention grammar: a stated plan is never a booking.
 # Preserve relative times verbatim; do not invent the departure date or city order.
 _RU_GO = re.compile(
-    r"^\s*(?:я\s+)?(?:поеду|еду|собираюсь\s+поехать|планирую\s+поехать|"
-    r"хочу\s+поехать)\s+(?:в|на)\s+(?P<rest>[^\n]+)$", re.I,
+    r"^\s*(?:я\s+)?(?:поеду|еду|лечу|полечу|"
+    r"(?:собираюсь|планирую|хочу)\s+(?:поехать|полететь|слетать|съездить))"
+    r"\s+(?:в|на)\s+(?P<rest>[^\n]+)$", re.I,
+)
+_RU_MONTHS = {
+    "января": "January", "февраля": "February", "марта": "March",
+    "апреля": "April", "мая": "May", "июня": "June", "июля": "July",
+    "августа": "August", "сентября": "September", "октября": "October",
+    "ноября": "November", "декабря": "December",
+}
+# A calendar date the guest wrote themselves: "16 января 2027", "с 16 по 20 мая".
+_RU_DATE = re.compile(
+    r"(?:\b(?:с|на)\s+)?\b(?P<a>\d{1,2})(?:\s*(?:-|–|—|по)\s*(?P<b>\d{1,2}))?"
+    r"\s+(?P<m>" + "|".join(_RU_MONTHS) + r")\b"
+    r"(?:\s+(?P<y>\d{4})(?:\s*(?:года|г\.?))?)?", re.I,
 )
 _RU_RELATIVE = re.compile(
     r"\b(?:через\s+(?:неделю|две\s+недели|месяц|несколько\s+дней)|"
@@ -141,7 +154,10 @@ def _russian_plan(text: str, evidence: str) -> Parsed | None:
     relative_text = relative.group(0) if relative else None
     if relative:
         rest = (rest[:relative.start()] + rest[relative.end():]).strip(" ,.;:-")
-    place_evidence = rest.strip(" ,.;:-")
+    date = _RU_DATE.search(rest)
+    if date:
+        rest = (rest[:date.start()] + rest[date.end():]).strip(" ,.;:-")
+    place_evidence = rest.strip(" ,.;:!?-")
     if not place_evidence or len(place_evidence) > 80 or len(place_evidence.split()) > 6:
         return None
     if any(c.isdigit() for c in place_evidence):
@@ -154,6 +170,12 @@ def _russian_plan(text: str, evidence: str) -> Parsed | None:
         ("text", text, evidence),
         ("place", place, place_evidence),
     ]
+    if date:
+        days = date.group("a") if not date.group("b") else f"{date.group('a')}–{date.group('b')}"
+        written = f"{days} {_RU_MONTHS[date.group('m').casefold()]}"
+        if date.group("y"):
+            written += f" {date.group('y')}"
+        observations.append(("date_text", written, date.group(0).strip()))
     if relative_text:
         observations.append(("timing_text", relative_text, relative_text))
     if requested_cities:

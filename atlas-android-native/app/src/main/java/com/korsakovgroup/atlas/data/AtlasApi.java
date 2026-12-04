@@ -74,6 +74,12 @@ public final class AtlasApi {
                 language, null, false), session, false, language);
     }
 
+    /** A new server trip filled with Atlas's own fictional sample bookings; nothing is uploaded. */
+    public Result sampleTrip() throws IOException {
+        return result(request("GET", "/demo/sample", null, "application/json", null,
+                defaultLanguage, null, false), null, true, defaultLanguage);
+    }
+
     public Result importText(String session, String text) throws IOException {
         return importText(session, text, defaultLanguage, defaultTimezone);
     }

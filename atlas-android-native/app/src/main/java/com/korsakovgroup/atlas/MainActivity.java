@@ -333,8 +333,11 @@ public final class MainActivity extends Activity {
             if (e.status == 429) return tr(s, "Слишком много запросов. Подождите и повторите попытку.", "Too many requests. Wait a little before trying again.");
             if ("unreadable".equals(e.code) || "ambiguous".equals(e.code) || "import_unreadable".equals(e.code)
                     || "import_ambiguous".equals(e.code) || e.status == 422) {
-                return tr(s, "Не удалось однозначно прочитать бронирование. Проверьте даты, маршрут и полный текст подтверждения. Для фото и сканов нужен чёткий, читаемый текст.",
-                        "This booking could not be read unambiguously. Check the dates, route and full confirmation text. Photos and scans need sharp, readable text.");
+                if ("ambiguous".equals(e.code) || "import_ambiguous".equals(e.code))
+                    return tr(s, "Atlas прочитал документ, но не понял, какое бронирование он меняет. Поездка не изменена. Добавьте сначала исходное подтверждение этой брони, затем письмо об изменении.",
+                            "Atlas read this document but could not tell which booking it changes. No trip data changed. Add the original confirmation of that booking first, then the change notice.");
+                return tr(s, "Atlas не узнал это бронирование, поездка не изменена. Что помогает: вставьте письмо целиком — с кодом брони, датами и маршрутом; выберите PDF от авиакомпании или отеля; для фото — снимите весь документ ровно и при хорошем свете. Не получилось — нажмите «Сообщить о проблеме» в настройках.",
+                        "Atlas did not recognise this booking and no trip data changed. What helps: paste the whole message, with the booking code, dates and route; choose the PDF from the airline or hotel; for a photo, capture the whole document straight and well lit. Still stuck? Use Report a problem in Settings.");
             }
             if (e.status == 400 || e.status == 415) return tr(s, "Проверьте документ или ключ доступа. Поддерживаются текст, PDF и фото.", "Check the document or access key. Text, PDFs and photos are supported.");
             if (e.status >= 500) return tr(s, "Сервер Atlas временно недоступен. Сохранённые поездки доступны на телефоне.", "Atlas is temporarily unavailable. Saved trips remain available on this phone.");
@@ -612,6 +615,7 @@ public final class MainActivity extends Activity {
             paragraph(tr("Добавьте подтверждение рейса или отеля. Бронирования и план поездки будут собраны здесь и сохранены на телефоне.",
                     "Add a flight or hotel confirmation. Keep bookings and your itinerary together, saved on this phone."));
             add(body,button(tr("Добавить бронирование", "Add a booking"),true,() -> showTab(IMPORT)),16,14);
+            add(body,button(tr("Посмотреть на примере", "Try a sample trip"),false,this::openSampleTrip),0,14);
             add(body,button(tr("Открыть сохранённую поездку", "Open a saved trip"),false,this::showTripChooser),0,16);
             paragraph(tr("Для импорта и обновления нужен интернет. Сохранённую поездку можно читать без подключения.",
                     "Importing and refreshing need an internet connection. Saved trips can be read offline."));
@@ -1012,6 +1016,47 @@ public final class MainActivity extends Activity {
                 .setPositiveButton(tr("Закрыть", "Close"),null).show();
     }
 
+    /** A ready-made fictional trip, so a first-time user sees what Atlas does before sharing anything. */
+    private void openSampleTrip() {
+        if (!canChange()) return;
+        new AlertDialog.Builder(this).setTitle(tr("Пример поездки","Sample trip"))
+                .setMessage(tr("Atlas создаст учебную поездку с вымышленными рейсом, отелем и рестораном. Ваши данные не отправляются. Её можно удалить в настройках.",
+                        "Atlas will create a practice trip with a fictional flight, hotel and restaurant. None of your data is sent. You can delete it in Settings."))
+                .setNegativeButton(tr("Отмена","Cancel"),null)
+                .setPositiveButton(tr("Создать","Create"),(d,w)->{
+                    if (!canChange()) return;
+                    select(state,null);
+                    final AtlasApi api=api();
+                    final TripStore store=state.store;
+                    final String label=tr("Пример поездки","Sample trip");
+                    state.uncertainSession=null;
+                    work(tr("Готовим пример…","Preparing the sample…"),false,()->saveResponse(store,label,api.sampleTrip()),(s,saved)->{
+                        applySaved(s,saved);
+                        s.tab=TRIP;
+                        s.notice=tr(s,"Это учебная поездка с вымышленными бронированиями. Добавьте своё бронирование через «Импорт» — оно попадёт в отдельную поездку.",
+                                "This is a practice trip with fictional bookings. Add your own booking in Import; it goes into a separate trip.");
+                    });
+                }).show();
+    }
+
+    /** Opens the user's mail app with a draft; nothing is sent by Atlas and no trip data is attached. */
+    private void reportProblem() {
+        if (state.busy) return;
+        String version="";
+        try { version=getPackageManager().getPackageInfo(getPackageName(),0).versionName; } catch (Exception ignored) { /* stays empty */ }
+        String subject="Atlas "+version+" — "+tr("отзыв тестировщика","tester feedback");
+        String body=tr("Что вы делали:\n\nЧто ожидали:\n\nЧто произошло:\n\n\n— Не прикладывайте настоящие билеты и ключи доступа —\n",
+                "What you did:\n\nWhat you expected:\n\nWhat happened:\n\n\n— Please do not attach real tickets or access keys —\n")
+                +"Atlas "+version+" · Android "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+") · "+Build.MANUFACTURER+" "+Build.MODEL
+                +" · "+state.language;
+        Intent mail=new Intent(Intent.ACTION_SENDTO,Uri.parse("mailto:"));
+        mail.putExtra(Intent.EXTRA_EMAIL,new String[]{"yuri@korsakovgroup.com"});
+        mail.putExtra(Intent.EXTRA_SUBJECT,subject);
+        mail.putExtra(Intent.EXTRA_TEXT,body);
+        try { startActivity(mail); }
+        catch (ActivityNotFoundException error) {notice(tr("На устройстве нет почтового приложения. Напишите на yuri@korsakovgroup.com.","No mail app is available. Write to yuri@korsakovgroup.com."),true);}
+    }
+
     private void renderImport() {
         eyebrow(tr("ИМПОРТ", "IMPORT"));
         heading(tr("Добавьте\nбронирование.", "Add a\nbooking."));
@@ -1326,7 +1371,7 @@ public final class MainActivity extends Activity {
         paragraph(tr("Atlas хранит зашифрованную копию поездок на устройстве. Импорт и обновление используют сервер Atlas. Изменения бронирований не проверяются автоматически.",
                 "Atlas stores an encrypted copy of trips on this device. Importing and refreshing use the Atlas server. Booking changes are not checked automatically."));
         add(body,button(tr("Политика конфиденциальности","Privacy policy"),false,()->openExternal("https://atlas.korsakovgroup.com/privacy")),8,10);
-        add(body,button(tr("Написать в поддержку","Contact support"),false,()->openExternal("mailto:yuri@korsakovgroup.com")),0,18);
+        add(body,button(tr("Сообщить о проблеме или идее","Report a problem or idea"),false,this::reportProblem),0,18);
         String version="";
         try { version=getPackageManager().getPackageInfo(getPackageName(),0).versionName; } catch (Exception ignored) {}
         paragraph("Korsakov Atlas"+(version==null||version.isEmpty()?"":" · "+version));

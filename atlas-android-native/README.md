@@ -174,3 +174,12 @@ trip deletion. Complete privacy/deployment and feature decisions before wider te
 - Statements above that photos and scans are not recognised describe the released 0.4.1 binary, not this source.
 - Not built or run on a device here. Details and open decisions: `docs/atlas/ASSIST_AND_OCR.md`.
 
+
+## Atlas 0.4.2 — closed-test polish (source only)
+
+- Version `0.4.2`, versionCode `9`.
+- Today empty state offers a fictional sample trip (`GET /demo/sample`) behind a confirmation dialog.
+- Settings → "Report a problem" opens an email draft prefilled with app version, Android version, device model and language; nothing is sent automatically.
+- Refusal messages distinguish an unreadable document from one that needs clarification.
+- Backend: Russian stated plans keep a calendar date the guest wrote ("16 января 2027", "с 3 по 9 мая").
+- Verified samples for testers: `docs/atlas/TESTER_SAMPLES.md`.
