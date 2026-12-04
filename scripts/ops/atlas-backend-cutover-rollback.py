@@ -243,6 +243,7 @@ def rollback() -> bool:
 def apply() -> int:
     preflight()
     fresh_backup()
+    stage = "dropin_create"
     # On failure after writing the drop-in, always attempt full rollback.
     try:
         NEW_UNIT.parent.mkdir(parents=True, mode=0o755, exist_ok=True)
@@ -251,21 +252,30 @@ def apply() -> int:
             out.write(UNIT.encode("ascii"))
             out.flush()
             os.fsync(out.fileno())
+        stage = "systemd_daemon_reload"
         verify_command(["systemctl", "daemon-reload"], timeout=20)
+        stage = "systemd_restart"
         verify_command(["systemctl", "restart", "atlas.service"], timeout=35)
+        stage = "new_service_health"
         check(service_ok(STAGE_WORKDIR), "new_service_startup_failed")
+        stage = "db_revision"
         check(db_revision() == "0014_revenue_pageviews", "schema_changed_after_cutover")
+        stage = "pdf_route"
         pdf_status, pdf_type = health("/demo/import/pdf", method="POST",
                                       content_type="text/plain")
         check(pdf_status == "415" and pdf_type.startswith("application/json"),
               "pdf_api_smoke_failed")
+        stage = "bearer_route"
         check(health("/demo/trip")[0] == "404", "bearer_api_smoke_failed")
+        stage = "synthetic_api_smoke"
         verify_command([sys.executable, str(SMOKE)], timeout=60)
+        stage = "final_health"
         check(service_ok(STAGE_WORKDIR), "new_service_not_healthy_after_smoke")
     except BaseException as exc:
-        # Never print private data, tokens, service stderr or DB addresses.
-        code = type(exc).__name__
-        print("CUTOVER_FAILED_CLASS=" + code, flush=True)
+        # Only fixed script-owned step identifiers; never log subprocess output,
+        # user data, database URLs, exception arguments or session tokens.
+        print("CUTOVER_FAILED_STAGE=" + stage, flush=True)
+        print("CUTOVER_FAILED_CLASS=" + type(exc).__name__, flush=True)
         rollback()
         print("CUTOVER_SUCCESS=NO", flush=True)
         return 2
