@@ -194,3 +194,32 @@ def test_plan_placeholder_title_is_russian_in_the_import_card():
             assert body["understood"]["route"] == "Дубай"
     finally:
         store.close()
+
+
+def test_everyday_russian_phrasings_are_plans_with_loose_timing_kept_verbatim():
+    cases = {
+        "Мы летим в Турцию в июле": {"place": "Турция", "timing_text": "в июле"},
+        "Буду в Алматы с 3 по 5 мая": {"place": "Алматы", "date_text": "3–5 May"},
+        "Командировка в Москву 12 марта 2027": {"place": "Москва", "date_text": "12 March 2027"},
+        "Отпуск в Грецию летом": {"place": "Греция", "timing_text": "летом"},
+        "Улетаю в Дубай через 3 дня": {"place": "Дубай", "timing_text": "через 3 дня"},
+        "Еду в Сочи в конце августа": {"place": "Сочи", "timing_text": "в конце августа"},
+        "Хотим побывать в Самарканде на выходных": {"place": "Самарканде", "timing_text": "на выходных"},
+    }
+    for phrase, expected in cases.items():
+        raw = intake.prepare(phrase)
+        parsed = plan.parse(raw)
+        assert parsed is not None and parsed.kind == "plan", phrase
+        facts = {field: value for field, value, _ in parsed.observations}
+        for field, value in expected.items():
+            assert facts.get(field) == value, (phrase, field, facts)
+        # Loose timing never becomes a calendar date, and nothing claims a provider.
+        if "timing_text" in expected:
+            assert "date_text" not in facts
+        assert "provider" not in facts and "booking_reference" not in facts
+        assert intake.recognise(raw) == "plan_statement"
+
+
+def test_a_time_word_is_not_mistaken_for_a_destination():
+    for phrase in ("Отпуск в июле", "Буду в 5 вечера", "Еду на выходные", "Буду в пятницу"):
+        assert plan.parse(intake.prepare(phrase)) is None, phrase

@@ -209,6 +209,7 @@ public final class MainActivity extends Activity {
         // Queue a first-launch share while the encrypted trip list is loading.
         // Starting PDF metadata work before this load would leave loaded=false.
         if (savedInstanceState == null) {
+            showWhatsNew();
             readIncoming(getIntent());
         }
     }
@@ -615,9 +616,52 @@ public final class MainActivity extends Activity {
         redraw();
     }
 
+    /** A fictional ticket for a week from today, so import, countdown and reminders can be tried at once. */
+    private void pasteSample() {
+        if (state.busy) return;
+        Calendar when=Calendar.getInstance();
+        when.add(Calendar.DAY_OF_MONTH,7);
+        state.importText=TripActions.sampleConfirmation(ru(),when.get(Calendar.DAY_OF_MONTH),when.get(Calendar.MONTH)+1,when.get(Calendar.YEAR));
+        state.assistOffer=false;
+        notice(tr("Это вымышленный билет: рейс, имя и код брони придуманы. Нажмите «Импортировать текст».",
+                "This is a fictional ticket: the flight, name and booking code are made up. Tap Import text."),false);
+    }
+
+    private String appVersion() {
+        try {
+            String version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;
+            return version==null?"":version.replace("-debug","");
+        } catch (Exception error) { return ""; }
+    }
+
+    /** Shown once after an update, so a tester knows what changed and what to try. */
+    private void showWhatsNew() {
+        String version=appVersion();
+        if (version.isEmpty() || !state.welcomeCompleted || version.equals(state.prefs.getString("seen_version",""))) return;
+        state.prefs.edit().putString("seen_version",version).apply();
+        new AlertDialog.Builder(this).setTitle(tr("Что нового в Atlas ","What's new in Atlas ")+version)
+                .setMessage(tr(
+                        "• Фото и сканы: «Импорт» → выбрать файл или сфотографировать билет.\n"
+                        +"• Напоминания о вылете, заезде и трансфере: «Настройки» → включить.\n"
+                        +"• В «Деталях» брони: карта, маршрут, статус рейса, календарь.\n"
+                        +"• Обратный отсчёт до вылета на экране «Сегодня».\n"
+                        +"• Нет документа — «Добавить вручную»; для пробы — «Вставить пример билета».\n"
+                        +"• Поездку можно открыть на втором телефоне, переименовать и отправить текстом.\n\n"
+                        +"Нашли ошибку? «Настройки» → «Сообщить о проблеме».",
+                        "• Photos and scans: Import → choose a file or take a photo of a ticket.\n"
+                        +"• Reminders for flights, check-ins and transfers: Settings → turn on.\n"
+                        +"• In a booking's Details: map, directions, flight status, calendar.\n"
+                        +"• A countdown to departure on Today.\n"
+                        +"• No document? Add manually; to try it out, Paste a sample ticket.\n"
+                        +"• Open a trip on a second phone, rename it, or share it as text.\n\n"
+                        +"Found a problem? Settings → Report a problem."))
+                .setPositiveButton(tr("Понятно","Got it"),null).show();
+    }
+
     private void completeWelcome() {
         if (state == null || state.welcomeCompleted) return;
         if (!state.prefs.edit().putString("language", state.language)
+                .putString("seen_version", appVersion())
                 .putBoolean("welcome_completed", true).commit()) {
             Toast.makeText(this, tr("Не удалось сохранить настройки", "Could not save preferences"),
                     Toast.LENGTH_LONG).show();
@@ -1307,7 +1351,9 @@ public final class MainActivity extends Activity {
         input.setText(state.importText);
         watch(input,value -> { if (!value.equals(state.importText) && state.assistOffer && !state.assistForDocument) state.assistOffer=false; state.importText=value; });
         add(body,input,0,14);
-        add(body,button(tr("Импортировать текст", "Import text"),true,() -> confirmImport(false,false)),0,20);
+        add(body,button(tr("Импортировать текст", "Import text"),true,() -> confirmImport(false,false)),0,8);
+        if (state.importText.trim().isEmpty()) add(body,button(tr("Вставить пример билета", "Paste a sample ticket"),false,this::pasteSample),0,20);
+        else add(body,new View(this),0,12);
         if (state.assistOffer && !state.assistForDocument && !state.importText.trim().isEmpty()) addAssistOffer(false);
         LinearLayout pdf=card();
         add(pdf,serif(tr("Или выберите PDF или фото", "Or choose a PDF or photo"),23),0,8);

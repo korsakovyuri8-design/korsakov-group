@@ -204,3 +204,10 @@ trip deletion. Complete privacy/deployment and feature decisions before wider te
 - Settings → Rename: the trip name is local to the phone.
 - A trip key shared from another app must be the whole message, and the restore dialog says where it came from.
 - A copied key is cleared from the clipboard after a minute; calendar entries are offered only for times with a known zone; reminders top themselves up after one fires and are not touched before trips are read.
+
+## Atlas 0.4.5 — easier first try (source only)
+
+- Version `0.4.5`, versionCode `12`.
+- Import → "Paste a sample ticket" fills a fictional confirmation dated a week ahead (`TripActions.sampleConfirmation`), so text import, the countdown and reminders can be tried without copying anything.
+- A "What's new" dialog is shown once after an update (preference `seen_version`); a first-time user sees the welcome screen instead.
+- Backend: everyday Russian plan phrasings ("Мы летим в Турцию в июле", "Командировка в Москву 12 марта 2027", "Улетаю в Дубай через 3 дня"); a month or season stays loose timing, and a time word is never taken for a destination.

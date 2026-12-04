@@ -138,6 +138,15 @@ public final class TripActionsTest {
         assertEquals("", TripActions.countdown(trip(hotel()), 0, true));
     }
 
+    @Test public void sampleConfirmationIsDatedAsAsked() {
+        String ru = TripActions.sampleConfirmation(true, 9, 12, 2026);
+        assertTrue(ru.contains("Вылет: Москва (DME) 9 декабря 2026 10:20"));
+        assertTrue(ru.contains("Прилёт: Ташкент (TAS) 9 декабря 2026 16:05"));
+        String en = TripActions.sampleConfirmation(false, 9, 12, 2026);
+        assertTrue(en.contains("Departure: Moscow (DME) 9 December 2026 10:20"));
+        assertEquals(8, en.split("\n").length);
+    }
+
     @Test public void datesAreShownInRussianWithoutChangingOtherWords() {
         assertEquals("16 января 2027", TripActions.localDate("16 January 2027", true));
         assertEquals("3–9 мая", TripActions.localDate("3–9 May", true));

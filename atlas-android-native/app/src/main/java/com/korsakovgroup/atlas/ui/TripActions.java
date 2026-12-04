@@ -327,6 +327,20 @@ public final class TripActions {
         return out;
     }
 
+    /** A fictional flight confirmation in a format the server reads, dated so that its reminders and
+     *  countdown can be seen soon. Nothing in it belongs to a real passenger or booking.
+     *  @param month 1–12 */
+    public static String sampleConfirmation(boolean ru, int day, int month, int year) {
+        String date = day + " " + (ru ? RU_MONTHS : EN_MONTHS)[Math.max(1, Math.min(12, month)) - 1] + " " + year;
+        return ru
+                ? "Uzbekistan Airways\nМаршрутная квитанция электронного билета\nКод бронирования: KLMN7P\n"
+                + "Пассажир: IVANOV IVAN\nРейс HY 602\nВылет: Москва (DME) " + date + " 10:20\n"
+                + "Прилёт: Ташкент (TAS) " + date + " 16:05\nСтатус: подтверждено"
+                : "Uzbekistan Airways\nE-ticket itinerary receipt\nBooking reference: KLMN7P\n"
+                + "Passenger: IVANOV IVAN\nFlight HY 602\nDeparture: Moscow (DME) " + date + " 10:20\n"
+                + "Arrival: Tashkent (TAS) " + date + " 16:05\nStatus: confirmed";
+    }
+
     /** One line a traveller typed about a place, with no control characters; "" if unusable. */
     public static String cleanPlace(String value) {
         if (value == null) return "";

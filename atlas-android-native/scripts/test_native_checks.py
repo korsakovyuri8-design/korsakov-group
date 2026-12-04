@@ -132,8 +132,8 @@ class NativeManifestTests(unittest.TestCase):
 
     def test_compiled_version_and_single_top_enum_are_verified(self):
         self.root.set('package', PACKAGE)
-        self.root.set(ANDROID + 'versionCode', '11')
-        self.root.set(ANDROID + 'versionName', '0.4.4')
+        self.root.set(ANDROID + 'versionCode', '12')
+        self.root.set(ANDROID + 'versionName', '0.4.5')
         ET.SubElement(self.root, 'uses-sdk', {ANDROID + 'minSdkVersion': '24', ANDROID + 'targetSdkVersion': '36'})
         self.activity.set(ANDROID + 'launchMode', '1')
         check_native_manifest(self.root, compiled=True)
