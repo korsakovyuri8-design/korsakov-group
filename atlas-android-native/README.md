@@ -1,7 +1,7 @@
-# Korsakov Atlas — native Android 0.4.0 source
+# Korsakov Atlas — native Android 0.4.1 source
 
 **Status: native client source, not an installable release. No new APK/AAB has been built.**
-Package `com.korsakovgroup.atlas`, proposed version `0.4.0`, versionCode `7`.
+Package `com.korsakovgroup.atlas`, proposed version `0.4.1`, versionCode `8`.
 This client uses platform Android Views and a direct HTTPS API client. The startup
 path does not use TWA, Custom Tabs, WebView, or a remote HTML application.
 
@@ -149,3 +149,13 @@ trip deletion. Complete privacy/deployment and feature decisions before wider te
 - Mutation failure is treated as uncertain; the next operation requires a refresh to avoid blind repeated mutations.
 - The complete geographic map, live discover inventory and real transfer bookings remain server/provider integration work; native UI does not fabricate missing data.
 - Release AAB still requires the existing owner's upload keystore. Never publish an unsigned AAB to Google Play or generate a replacement upload key without coordinating the registered key.
+
+## Atlas 0.4.1 — simpler Trip and native date picker
+
+- The Trip page removes duplicate Route / Free time buttons (both remain in Explore).
+- Stated plans show the destination rather than a generic title and prefer an explicit chosen date over stale relative timing.
+- The date action uses Android's native calendar, and remains available to edit a date.
+- A rejected date has an actionable date-specific error instead of the old PDF/import error message.
+- Production backend must first accept the 0.4.0 ISO date contract (YYYY-MM-DD). The old installed app is not repaired until the updated backend is deployed.
+- New Google Play binary requires code 8 signed using the **existing** upload key. CI artifacts are unsigned; do not submit those to Play.
+- No actual Play release or server deployment is implied by this source change.
