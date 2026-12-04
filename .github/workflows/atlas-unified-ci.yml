@@ -28,6 +28,10 @@ jobs:
           cache-dependency-path: hotelbot/requirements.txt
       - name: Install backend test requirements
         run: python -m pip install -r hotelbot/requirements-dev.txt
+      - name: Install the text-recognition engine used by photo and scan import tests
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-rus fonts-dejavu-core
       - name: Static validation of guarded Atlas 0.4.1 cutover
         run: |
           python -m py_compile scripts/ops/atlas-041-guarded-cutover.py

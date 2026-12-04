@@ -162,7 +162,8 @@ trip deletion. Complete privacy/deployment and feature decisions before wider te
 
 ## After 0.4.1 — photos, scans and assisted reading (source only)
 
-- Import accepts JPEG, PNG and WebP photos or screenshots, from the file picker and from Android Share, next to text and PDF.
+- Import accepts photos and screenshots (any format the phone can decode, including HEIC where supported), from the file
+  picker and from Android Share, next to text and PDF.
   A photo is downscaled, turned upright and re-encoded as JPEG on the phone, so EXIF data such as location is not uploaded.
 - New request: POST `/demo/import/image`, raw picture, optional Bearer, `X-Atlas-Timezone` and `X-Atlas-Assist`.
   Text recognition runs on the Atlas server; scanned PDFs use the existing PDF request.

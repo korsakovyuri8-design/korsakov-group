@@ -18,7 +18,8 @@ VERSION_CODE = 8
 VERSION_NAME = '0.4.1'
 MIN_SDK = 24
 TARGET_SDK = 36
-SHARE_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'text/plain']
+# Any picture type is accepted: the app decodes it and uploads a re-encoded JPEG, never the original file.
+SHARE_TYPES = ['application/pdf', 'image/*', 'text/plain']
 BACKUP_DOMAINS = {'root', 'file', 'database', 'sharedpref', 'external',
                   'device_root', 'device_file', 'device_database', 'device_sharedpref'}
 
@@ -77,7 +78,7 @@ def check_native_manifest(root, compiled=False, debug=False):
             raise ValueError('Unexpected native incoming intent filter; review browser/deep-link handling')
     require(len(launchers) == 1, 'Exactly one MAIN/LAUNCHER filter is required')
     require(sorted(share_types) == SHARE_TYPES,
-            'Native import accepts exactly text/plain, application/pdf and JPEG/PNG/WebP pictures')
+            'Native import accepts exactly text/plain, application/pdf and image/*')
     if compiled:
         require(root.get('package') == PACKAGE + ('.debug' if debug else ''), 'Unexpected compiled package')
         require(root.get(ANDROID + 'versionCode') == str(VERSION_CODE), 'Unexpected compiled versionCode')

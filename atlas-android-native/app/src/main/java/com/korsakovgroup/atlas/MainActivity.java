@@ -80,7 +80,7 @@ public final class MainActivity extends Activity {
     private static final int MAX_PDF = 5 * 1024 * 1024;
     private static final int MAX_IMAGE = 8 * 1024 * 1024;
     private static final int MAX_IMAGE_SIDE = 3200;
-    private static final String[] DOCUMENT_TYPES = {"application/pdf", "image/jpeg", "image/png", "image/webp"};
+    private static final String[] DOCUMENT_TYPES = {"application/pdf", "image/*"};
     private static final int MAX_TEXT_CHARS = 150 * 1024;
     private static final int TODAY = 0, TRIP = 1, IMPORT = 2, SETTINGS = 3, EXPLORE = 4;
     private static State processState;
@@ -316,7 +316,7 @@ public final class MainActivity extends Activity {
         if ("pdf_too_large".equals(error.getMessage())) return tr(s, "PDF превышает 5 МБ. Выберите файл меньшего размера.", "This PDF is larger than 5 MB. Choose a smaller file.");
         if ("not_a_pdf".equals(error.getMessage())) return tr(s, "В выбранном файле нет корректного заголовка PDF. Выберите исходный PDF подтверждения.", "This file does not have a valid PDF header. Choose the original PDF confirmation.");
         if ("image_too_large".equals(error.getMessage()) && !(error instanceof AtlasApi.ApiException)) return tr(s, "Фото слишком большое даже после сжатия. Обрежьте его до области с бронированием.", "This photo is too large even after compression. Crop it to the booking.");
-        if ("image_unreadable".equals(error.getMessage())) return tr(s, "Не удалось открыть изображение. Выберите фото в формате JPEG, PNG или WebP.", "This picture could not be opened. Choose a JPEG, PNG or WebP photo.");
+        if ("image_unreadable".equals(error.getMessage())) return tr(s, "Не удалось открыть изображение. Выберите другое фото или сделайте скриншот.", "This picture could not be opened. Choose another photo or take a screenshot.");
         if ("document_permission_expired".equals(error.getMessage()) || "document_unavailable".equals(error.getMessage())) return tr(s, "Доступ к файлу потерян. Выберите файл ещё раз.", "Access to this file was lost. Select the file again.");
         if (error instanceof AtlasApi.ApiException) {
             AtlasApi.ApiException e = (AtlasApi.ApiException) error;
@@ -336,7 +336,7 @@ public final class MainActivity extends Activity {
                 return tr(s, "Не удалось однозначно прочитать бронирование. Проверьте даты, маршрут и полный текст подтверждения. Для фото и сканов нужен чёткий, читаемый текст.",
                         "This booking could not be read unambiguously. Check the dates, route and full confirmation text. Photos and scans need sharp, readable text.");
             }
-            if (e.status == 400 || e.status == 415) return tr(s, "Проверьте документ или ключ доступа. Поддерживаются текст, PDF и фото (JPEG, PNG, WebP).", "Check the document or access key. Text, PDFs and photos (JPEG, PNG, WebP) are supported.");
+            if (e.status == 400 || e.status == 415) return tr(s, "Проверьте документ или ключ доступа. Поддерживаются текст, PDF и фото.", "Check the document or access key. Text, PDFs and photos are supported.");
             if (e.status >= 500) return tr(s, "Сервер Atlas временно недоступен. Сохранённые поездки доступны на телефоне.", "Atlas is temporarily unavailable. Saved trips remain available on this phone.");
         }
         return tr(s, "Не удалось завершить операцию. Проверьте подключение и свободное место на телефоне. Сохранённые поездки не удалены.",
@@ -1037,8 +1037,8 @@ public final class MainActivity extends Activity {
         if (state.assistOffer && !state.assistForDocument && !state.importText.trim().isEmpty()) addAssistOffer(false);
         LinearLayout pdf=card();
         add(pdf,serif(tr("Или выберите PDF или фото", "Or choose a PDF or photo"),23),0,8);
-        add(pdf,text(tr("PDF: до 5 МБ и 20 страниц (скан — до 10). Фото и скриншоты: JPEG, PNG, WebP. Текст на фото и сканах распознаётся на сервере Atlas; проверьте результат после импорта.",
-                "PDF: up to 5 MB and 20 pages (10 for a scan). Photos and screenshots: JPEG, PNG, WebP. Text in photos and scans is recognised on the Atlas server; check the result after import."),14,MUTED),0,12);
+        add(pdf,text(tr("PDF: до 5 МБ и 20 страниц (скан — до 10). Фото и скриншоты — в любом формате, который открывает телефон. Текст на фото и сканах распознаётся на сервере Atlas; проверьте результат после импорта.",
+                "PDF: up to 5 MB and 20 pages (10 for a scan). Photos and screenshots: any format this phone can open. Text in photos and scans is recognised on the Atlas server; check the result after import."),14,MUTED),0,12);
         if (state.pdfUri!=null) {
             add(pdf,text(state.pdfName.isEmpty()?tr("Файл выбран", "File selected"):state.pdfName,15,INK),0,10);
             add(pdf,button(state.pdfIsImage?tr("Импортировать фото", "Import photo"):tr("Импортировать PDF", "Import PDF"),true,() -> confirmImport(true,false)),0,8);
@@ -1260,7 +1260,7 @@ public final class MainActivity extends Activity {
                 CharSequence text=intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
                 if (text!=null && text.length()>0 && text.length()<=MAX_TEXT_CHARS) incoming=new Incoming(text.toString(),null);
                 else if (text!=null) notice(tr("Этот текст слишком длинный. Выберите часть с подтверждением бронирования.","This text is too long. Select the booking confirmation section."),true);
-            } else if ("application/pdf".equals(type) || "image/jpeg".equals(type) || "image/png".equals(type) || "image/webp".equals(type)) {
+            } else if ("application/pdf".equals(type) || (type!=null && type.startsWith("image/"))) {
                 Uri uri;
                 if (Build.VERSION.SDK_INT>=33) uri=intent.getParcelableExtra(Intent.EXTRA_STREAM,Uri.class);
                 else uri=intent.getParcelableExtra(Intent.EXTRA_STREAM);
