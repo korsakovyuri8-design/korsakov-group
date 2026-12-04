@@ -13,7 +13,7 @@ import urllib.parse
 import urllib.request
 
 ORIGIN = "https://atlas.korsakovgroup.com"
-PLAN = "Поеду в Грузию через неделю. Конкретно в Тбилиси и Батуми"
+PLAN = "Поеду в Грузию через неделю. Конкретно в Тбилиси и Батуми."
 MAX = 2_000_000
 
 
