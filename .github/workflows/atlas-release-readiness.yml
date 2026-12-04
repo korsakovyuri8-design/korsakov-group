@@ -6,6 +6,7 @@ on:
       - atlas/release-readiness-2026-12-04
     paths:
       - scripts/ops/atlas-production-cutover-gate.py
+      - scripts/ops/atlas-publish-native-api-routes.py
       - docs/atlas/RELEASE_PLAN_2026-12-04.md
       - docs/atlas/TESTER_BRIEF_2026-12-04.md
       - .github/workflows/atlas-release-readiness.yml
@@ -28,6 +29,28 @@ jobs:
           set -euo pipefail
           python -m py_compile scripts/ops/atlas-production-cutover-gate.py
           python scripts/ops/atlas-production-cutover-gate.py --self-test
+      - name: Validate nginx native API route publisher (no live changes)
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/ops/atlas-publish-native-api-routes.py
+          python - <<'PY'
+          import contextlib, importlib.util, io, pathlib
+          path=pathlib.Path('scripts/ops/atlas-publish-native-api-routes.py')
+          spec=importlib.util.spec_from_file_location('atlas_native_nginx',path)
+          m=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(m)
+          assert m.SNIPPET_TEXT.count('location = /demo/trip {')==1
+          assert m.SNIPPET_TEXT.count('location = /demo/import/pdf {')==1
+          assert m.SNIPPET_TEXT.count('proxy_pass http://127.0.0.1:8091;')==2
+          assert 'proxy_set_header Authorization $http_authorization;' in m.SNIPPET_TEXT
+          assert 'client_max_body_size 5m;' in m.SNIPPET_TEXT
+          assert 'proxy_request_buffering off;' in m.SNIPPET_TEXT
+          m.local_request=lambda path: ({'\x2fhealth':('200','application/json',0),'\x2fprivacy':('200','text/html',0),'\x2fdelete-data':('200','text/html',0),'\x2fdemo/trip':('404','application/json',0)})[path]
+          with contextlib.redirect_stdout(io.StringIO()): assert m.live_route_check(1)
+          m.local_request=lambda path: ('200','text/html',0)
+          with contextlib.redirect_stdout(io.StringIO()): assert not m.live_route_check(1)
+          print('NGINX_NATIVE_ROUTE_SAFETY=PASS')
+          PY
       - name: Guard against accidental production mutations
         run: |
           python - <<'PY'
