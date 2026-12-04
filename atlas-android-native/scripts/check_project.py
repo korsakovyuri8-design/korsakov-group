@@ -14,8 +14,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ANDROID = '{http://schemas.android.com/apk/res/android}'
 PACKAGE = 'com.korsakovgroup.atlas'
 MAIN_ACTIVITY = PACKAGE + '.MainActivity'
-VERSION_CODE = 12
-VERSION_NAME = '0.4.5'
+VERSION_CODE = 13
+VERSION_NAME = '0.4.6'
 MIN_SDK = 24
 TARGET_SDK = 36
 # Any picture type is accepted: the app decodes it and uploads a re-encoded JPEG, never the original file.

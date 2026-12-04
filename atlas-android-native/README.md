@@ -211,3 +211,10 @@ trip deletion. Complete privacy/deployment and feature decisions before wider te
 - Import → "Paste a sample ticket" fills a fictional confirmation dated a week ahead (`TripActions.sampleConfirmation`), so text import, the countdown and reminders can be tried without copying anything.
 - A "What's new" dialog is shown once after an update (preference `seen_version`); a first-time user sees the welcome screen instead.
 - Backend: everyday Russian plan phrasings ("Мы летим в Турцию в июле", "Командировка в Москву 12 марта 2027", "Улетаю в Дубай через 3 дня"); a month or season stays loose timing, and a time word is never taken for a destination.
+
+## Atlas 0.4.6 — checklist and destination time (source only)
+
+- Version `0.4.6`, versionCode `13`.
+- Trip → "Before you go": a to-do list per trip with a starter set, own items, ticks and removal (`data/Checklist`). Stored in the private preference file `atlas_checklists` on the phone, removed with the trip, never sent to the server and excluded from backups like all app data.
+- Today shows the current local time where the next flight lands and the difference from the phone (`TripActions.destinationClock`), only when the server supplied that airport's time zone.
+- Not added on purpose: removing a single booking from a trip. Trip evidence on the server is append-only; a removal needs a design decision, not a client-side hide.

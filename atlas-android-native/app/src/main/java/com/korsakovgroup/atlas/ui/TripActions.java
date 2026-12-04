@@ -291,6 +291,40 @@ public final class TripActions {
         return label + ": " + span;
     }
 
+    /** "Tashkent now: 15:20 · 2 h ahead of your phone" for where the next flight lands (or, once every
+     *  flight has left, where the last one landed). "" without a known zone or when it matches the phone's. */
+    public static String destinationClock(JSONObject trip, long now, TimeZone device, boolean ru) {
+        JSONArray items = TripPresentation.array(trip, "items");
+        long nextAt = Long.MAX_VALUE, lastAt = Long.MIN_VALUE;
+        JSONObject next = null, last = null;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null || cancelled(item) || !"flight".equals(text(item, "kind"))) continue;
+            JSONObject d = item.optJSONObject("detail");
+            if (d == null) continue;
+            long at = instant(d.optJSONObject("departs"), null);
+            if (at < 0) continue;
+            JSONObject destination = d.optJSONObject("destination");
+            if (at > now && at < nextAt) { nextAt = at; next = destination; }
+            if (at <= now && at > lastAt) { lastAt = at; last = destination; }
+        }
+        JSONObject place = next != null ? next : last;
+        String id = text(place, "timezone"), city = text(place, "city");
+        if (id.isEmpty() || city.isEmpty() || device == null) return "";
+        TimeZone zone = TimeZone.getTimeZone(id);
+        if ("GMT".equals(zone.getID()) && !id.equals("GMT") && !id.equals("UTC")) return "";
+        int minutes = (zone.getOffset(now) - device.getOffset(now)) / 60_000;
+        if (minutes == 0) return "";
+        SimpleDateFormat clock = new SimpleDateFormat("HH:mm", Locale.US);
+        clock.setTimeZone(zone);
+        int ahead = Math.abs(minutes);
+        String span = (ahead / 60 > 0 ? ahead / 60 + tr(ru, " ч", " h") : "")
+                + (ahead % 60 > 0 ? (ahead / 60 > 0 ? " " : "") + ahead % 60 + tr(ru, " мин", " min") : "");
+        return city + tr(ru, " сейчас: ", " now: ") + clock.format(new Date(now)) + " · "
+                + (minutes > 0 ? tr(ru, "на " + span + " больше, чем на телефоне", span + " ahead of your phone")
+                               : tr(ru, "на " + span + " меньше, чем на телефоне", span + " behind your phone"));
+    }
+
     /** A short plain-text itinerary for a messenger. Booking references and guest names are left out. */
     public static String summary(String label, JSONObject trip, boolean ru) {
         StringBuilder b = new StringBuilder();

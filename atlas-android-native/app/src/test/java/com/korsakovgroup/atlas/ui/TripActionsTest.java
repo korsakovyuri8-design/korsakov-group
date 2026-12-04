@@ -147,6 +147,20 @@ public final class TripActionsTest {
         assertEquals(8, en.split("\n").length);
     }
 
+    @Test public void destinationClockComparesWithThePhone() throws Exception {
+        JSONObject f = flight("confirmed");
+        f.getJSONObject("detail").getJSONObject("destination").put("timezone", "Europe/Podgorica");
+        JSONObject trip = trip(f);
+        TimeZone london = TimeZone.getTimeZone("Europe/London");
+        // 2026-10-17T08:15Z: London is on summer time (UTC+1), Podgorica on UTC+2.
+        assertEquals("Podgorica now: 10:15 · 1 h ahead of your phone", TripActions.destinationClock(trip, DEPARTS - 24 * HOUR, london, false));
+        assertEquals("Podgorica сейчас: 10:15 · на 3 ч меньше, чем на телефоне", TripActions.destinationClock(trip, DEPARTS - 24 * HOUR, TASHKENT, true));
+        assertEquals("", TripActions.destinationClock(trip, DEPARTS - 24 * HOUR, TimeZone.getTimeZone("Europe/Podgorica"), false));
+        assertEquals("Podgorica now: 12:15 · 1 h ahead of your phone", TripActions.destinationClock(trip, DEPARTS + 2 * HOUR, london, false));
+        assertEquals("", TripActions.destinationClock(trip(hotel()), DEPARTS, london, false));
+        assertEquals("", TripActions.destinationClock(trip(flight("confirmed")), DEPARTS - HOUR, london, false));
+    }
+
     @Test public void datesAreShownInRussianWithoutChangingOtherWords() {
         assertEquals("16 января 2027", TripActions.localDate("16 January 2027", true));
         assertEquals("3–9 мая", TripActions.localDate("3–9 May", true));

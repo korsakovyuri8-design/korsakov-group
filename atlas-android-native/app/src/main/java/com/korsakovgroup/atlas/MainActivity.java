@@ -38,6 +38,7 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -48,6 +49,7 @@ import android.widget.Toast;
 
 import com.korsakovgroup.atlas.data.AtlasApi;
 import com.korsakovgroup.atlas.data.AtlasApi.PlanAction;
+import com.korsakovgroup.atlas.data.Checklist;
 import com.korsakovgroup.atlas.data.TripRecord;
 import com.korsakovgroup.atlas.data.TripStore;
 import com.korsakovgroup.atlas.ui.AtlasIcon;
@@ -658,14 +660,16 @@ public final class MainActivity extends Activity {
                         "• Фото и сканы: «Импорт» → выбрать файл или сфотографировать билет.\n"
                         +"• Напоминания о вылете, заезде и трансфере: «Настройки» → включить.\n"
                         +"• В «Деталях» брони: карта, маршрут, статус рейса, календарь.\n"
-                        +"• Обратный отсчёт до вылета на экране «Сегодня».\n"
+                        +"• Обратный отсчёт до вылета и местное время в пункте назначения на экране «Сегодня».\n"
+                        +"• Список дел «Перед поездкой» в конце экрана «Поездка».\n"
                         +"• Нет документа — «Добавить вручную»; для пробы — «Вставить пример билета».\n"
                         +"• Поездку можно открыть на втором телефоне, переименовать и отправить текстом.\n\n"
                         +"Нашли ошибку? «Настройки» → «Сообщить о проблеме».",
                         "• Photos and scans: Import → choose a file or take a photo of a ticket.\n"
                         +"• Reminders for flights, check-ins and transfers: Settings → turn on.\n"
                         +"• In a booking's Details: map, directions, flight status, calendar.\n"
-                        +"• A countdown to departure on Today.\n"
+                        +"• A countdown to departure and the local time at your destination on Today.\n"
+                        +"• A “Before you go” checklist at the end of the Trip screen.\n"
                         +"• No document? Add manually; to try it out, Paste a sample ticket.\n"
                         +"• Open a trip on a second phone, rename it, or share it as text.\n\n"
                         +"Found a problem? Settings → Report a problem."))
@@ -757,6 +761,8 @@ public final class MainActivity extends Activity {
             add(body,text(countdown,17,INK),0,4);
             add(body,text(tr("По сохранённой брони; изменения рейса Atlas не отслеживает.","From the saved booking; Atlas does not track flight changes."),12,MUTED),0,12);
         }
+        String clock = TripActions.destinationClock(trip, System.currentTimeMillis(), TimeZone.getDefault(), ru());
+        if (!clock.isEmpty()) add(body,text(clock,14,MUTED),0,12);
         cacheNote(record);
         JSONObject next = trip.optJSONObject("next_item");
         if (next != null) {
@@ -873,6 +879,55 @@ public final class MainActivity extends Activity {
                 add(body,c,0,10);
             }
         }
+        renderChecklist(record);
+    }
+
+    private SharedPreferences checklists() { return getSharedPreferences("atlas_checklists",MODE_PRIVATE); }
+
+    private void saveChecklist(TripRecord record,Checklist list) {
+        checklists().edit().putString(record.id,list.serialise()).apply();
+    }
+
+    /** The traveller's own to-do list. Kept on this phone only; nothing here is sent to Atlas. */
+    private void renderChecklist(TripRecord record) {
+        Checklist stored=Checklist.parse(checklists().getString(record.id,null));
+        final Checklist list=stored!=null?stored:Checklist.starter(ru());
+        section(tr("Перед поездкой","Before you go"));
+        final TextView left=text("",14,MUTED);
+        final Runnable count=()->left.setText(list.items().isEmpty()?tr("Список пуст. Добавьте свои пункты ниже.","The list is empty. Add your own items below."):
+                list.remaining()==0?tr("Всё готово.","All done."):tr("Осталось: ","Left: ")+list.remaining());
+        count.run();
+        add(body,left,0,10);
+        LinearLayout box=card();
+        for (int i=0;i<list.items().size();i++) {
+            final int index=i;
+            Checklist.Item item=list.items().get(i);
+            LinearLayout row=horizontal();
+            CheckBox tick=new CheckBox(this);
+            tick.setText(item.text);tick.setTextSize(16);tick.setTextColor(INK);
+            tick.setButtonTintList(ColorStateList.valueOf(INK));
+            tick.setMinHeight(dp(48));tick.setMinimumHeight(dp(48));
+            tick.setChecked(item.done);
+            tick.setEnabled(!state.busy);
+            tick.setOnCheckedChangeListener((view,checked)->{list.set(index,checked);saveChecklist(record,list);count.run();});
+            row.addView(tick,new LinearLayout.LayoutParams(0,-2,1));
+            Button drop=button("✕",false,()->{list.remove(index);saveChecklist(record,list);state.keepScroll=true;redraw();state.keepScroll=false;});
+            drop.setContentDescription(tr("Убрать пункт: ","Remove item: ")+item.text);
+            row.addView(drop,new LinearLayout.LayoutParams(dp(48),dp(48)));
+            box.addView(row);
+        }
+        final EditText extra=field(tr("Свой пункт, например «Купить сим-карту»","Your own item, e.g. “Buy a SIM card”"),false);
+        extra.setFilters(new InputFilter[]{new InputFilter.LengthFilter(Checklist.MAX_TEXT)});
+        add(box,extra,list.items().isEmpty()?0:10,8);
+        add(box,button(tr("Добавить пункт","Add item"),false,()->{
+            if (!list.add(extra.getText().toString())) {
+                extra.setError(list.items().size()>=Checklist.MAX_ITEMS?tr("Список заполнен","The list is full"):tr("Напишите новый пункт","Write a new item"));
+                return;
+            }
+            saveChecklist(record,list);state.keepScroll=true;redraw();state.keepScroll=false;
+        }),0,0);
+        add(body,box,0,8);
+        paragraph(tr("Список хранится только на этом телефоне.","The list is kept on this phone only."));
     }
 
     private void openExplore(boolean map) {
@@ -1844,10 +1899,11 @@ public final class MainActivity extends Activity {
                         "Atlas will receive a request to delete this trip and revoke its access key. The saved copy on this phone will be removed. Provider transaction records, if any, may be retained. This does not cancel tickets or bookings with providers."))
                 .setNegativeButton(tr("Оставить","Keep"),null)
                 .setPositiveButton(tr("Удалить поездку","Delete trip"),(d,w)->{
-                    AtlasApi api=api();TripStore store=state.store;
+                    AtlasApi api=api();TripStore store=state.store;final Context app=getApplicationContext();
                     work(tr("Удаляем поездку…","Deleting trip…"),false,()->{
                         api.deleteTrip(record.session);
                         store.remove(record.id);
+                        app.getSharedPreferences("atlas_checklists",MODE_PRIVATE).edit().remove(record.id).apply();
                         return store.list();
                     },(s,records)->{
                         s.trips=records;select(s,records.isEmpty()?null:records.get(0).id);
