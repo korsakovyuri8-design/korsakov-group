@@ -9,6 +9,7 @@ on:
       - scripts/ops/atlas-publish-native-api-routes.py
       - scripts/ops/atlas-live-api-smoke.py
       - scripts/ops/atlas-backend-cutover-rollback.py
+      - hotelbot/tests/test_atlas_live_api_smoke_contract.py
       - docs/atlas/RELEASE_PLAN_2026-12-04.md
       - docs/atlas/TESTER_BRIEF_2026-12-04.md
       - .github/workflows/atlas-release-readiness.yml
@@ -96,6 +97,12 @@ jobs:
               assert command.call_count == 2
           print('BACKEND_CUTOVER_ROLLBACK_SAFETY=PASS')
           PY
+      - name: Verify Russian plan through real in-memory Atlas API contract
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check --quiet pytest -r hotelbot/requirements.txt
+          cd hotelbot
+          python -m pytest -q tests/test_atlas_live_api_smoke_contract.py
       - name: Guard against accidental production mutations
         run: |
           python - <<'PY'
