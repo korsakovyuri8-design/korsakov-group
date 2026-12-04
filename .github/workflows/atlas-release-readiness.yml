@@ -88,11 +88,11 @@ jobs:
           assert 'rollback()' in p.read_text()
           assert 'SYNTHETIC_TRIP_RESET=PASS' not in m.UNIT
           # Test rollback path with intercepted systemctl/filesystem calls.
-          with mock.patch.object(m.NEW_UNIT,'unlink') as deleted, \
+          with mock.patch.object(m,'NEW_UNIT') as dropin, \
                mock.patch.object(m,'run') as command, \
                mock.patch.object(m,'service_ok',return_value=True):
               assert m.rollback()
-              deleted.assert_called_once_with(missing_ok=True)
+              dropin.unlink.assert_called_once_with(missing_ok=True)
               assert command.call_count == 2
           print('BACKEND_CUTOVER_ROLLBACK_SAFETY=PASS')
           PY
