@@ -193,5 +193,6 @@ trip deletion. Complete privacy/deployment and feature decisions before wider te
 - Trip: share a short text itinerary (no booking references or names).
 - Import: take a photo, add a plan manually (sent as the traveller's own statement, stays "stated"), and a hint on sharing an email into Atlas.
 - Settings → "Open on another phone": shows/sends `ATLAS-KEY:<access key>`; sharing that line into Atlas or pasting it into Restore opens the same trip. Not an account and not automatic sync.
+- The open trip is refreshed silently when Atlas comes to the front (at most every 5 minutes, no progress bar, offline changes nothing), so a second phone sees the same trip without a manual refresh.
 - Russian display of plan dates ("16 января 2027"); the server now localises its plan placeholders.
 - Type-checked against the Android framework and unit-tested here; built and linted in CI. Not run on a device.

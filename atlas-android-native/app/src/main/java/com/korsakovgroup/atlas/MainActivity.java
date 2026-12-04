@@ -135,6 +135,10 @@ public final class MainActivity extends Activity {
         String uncertainSession;
         PendingSave pendingSave;
         Incoming queuedIncoming;
+        final ExecutorService quiet = Executors.newSingleThreadExecutor(); // background refresh; never blocks the UI
+        String quietTrip;
+        long quietAt;
+        boolean quietRunning;
 
         State(Context context) throws IOException {
             app = context.getApplicationContext();
@@ -397,6 +401,56 @@ public final class MainActivity extends Activity {
             for (TripRecord r : records) if (r.id.equals(s.selectedId)) found = true;
             if (!found && !records.isEmpty()) select(s, records.get(0).id);
             if (!found && records.isEmpty()) select(s, null);
+            MainActivity owner = s.owner.get();
+            if (owner != null) s.main.post(owner::quietRefresh);
+        });
+    }
+
+    private static final long QUIET_INTERVAL = 5L * 60L * 1000L;
+
+    @Override protected void onResume() {
+        super.onResume();
+        quietRefresh();
+    }
+
+    /** Brings the open trip up to date when Atlas comes to the front, so a second phone or the web sees
+     *  the same trip without a manual refresh. Silent: no progress bar, and offline simply changes nothing. */
+    private void quietRefresh() {
+        final State s = state;
+        if (s == null || !s.loaded || s.busy || s.quietRunning || !s.welcomeCompleted) return;
+        if (s.pendingSave != null || s.uncertainPlan || s.uncertainImport) return;
+        final TripRecord trip = current();
+        if (trip == null) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (trip.id.equals(s.quietTrip) && now - s.quietAt < QUIET_INTERVAL) return;
+        s.quietTrip = trip.id;
+        s.quietAt = now;
+        s.quietRunning = true;
+        final long started = s.operation;
+        final AtlasApi api = api();
+        final TripStore store = s.store;
+        s.quiet.execute(() -> {
+            AtlasApi.Result fetched = null;
+            try { fetched = api.getTrip(trip.session); } catch (Exception ignored) { /* offline or expired: keep the saved copy */ }
+            final AtlasApi.Result result = fetched;
+            s.main.post(() -> {
+                s.quietRunning = false;
+                // Anything the person started meanwhile wins; its own response is newer than this one.
+                if (result == null || s.busy || s.operation != started || s.pendingSave != null) return;
+                if (result.trip.toString().equals(trip.trip.toString())) return;
+                s.worker.execute(() -> {
+                    try {
+                        store.save(trip.label, result.session, result.trip);
+                        final List<TripRecord> records = store.list();
+                        s.main.post(() -> {
+                            if (s.busy || s.operation != started) return;
+                            s.trips = records;
+                            Reminders.sync(s.app, s.trips, "ru".equals(s.language));
+                            if (s.tab != IMPORT) notifyOwner(s);
+                        });
+                    } catch (IOException ignored) { /* the saved copy stays as it was */ }
+                });
+            });
         });
     }
 
@@ -1145,8 +1199,8 @@ public final class MainActivity extends Activity {
         if (record==null || state.busy) return;
         final String line=KEY_PREFIX+record.session;
         new AlertDialog.Builder(this).setTitle(tr("Открыть на другом телефоне","Open on another phone"))
-                .setMessage(tr("Отправьте ключ себе (например, в «Избранное» мессенджера). На втором телефоне: «Поделиться» → Atlas, либо Настройки → «Восстановить по ключу доступа».\n\nОба телефона увидят одну и ту же поездку; изменения появляются после «Обновить». Ключ даёт полный доступ к поездке, включая удаление, — не пересылайте его посторонним.",
-                        "Send the key to yourself (for example to your saved messages). On the second phone: Share → Atlas, or Settings → Restore with an access key.\n\nBoth phones see the same trip; changes appear after Refresh. The key gives full access to the trip, including deleting it — do not send it to anyone else."))
+                .setMessage(tr("Отправьте ключ себе (например, в «Избранное» мессенджера). На втором телефоне: «Поделиться» → Atlas, либо Настройки → «Восстановить по ключу доступа».\n\nОба телефона увидят одну и ту же поездку; изменения подтягиваются, когда вы открываете приложение при наличии сети. Ключ даёт полный доступ к поездке, включая удаление, — не пересылайте его посторонним.",
+                        "Send the key to yourself (for example to your saved messages). On the second phone: Share → Atlas, or Settings → Restore with an access key.\n\nBoth phones see the same trip; changes are picked up when you open the app with a connection. The key gives full access to the trip, including deleting it — do not send it to anyone else."))
                 .setNegativeButton(tr("Закрыть","Close"),null)
                 .setNeutralButton(tr("Скопировать","Copy"),(d,w)->{
                     ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
