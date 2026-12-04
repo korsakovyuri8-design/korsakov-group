@@ -2,7 +2,7 @@ name: Atlas unified CI — backend, frontend, native Android
 
 on:
   push:
-    branches: ['atlas/integration-2026-12-03']
+    branches: ['atlas/integration-2026-12-03', 'atlas/fix-*']
   pull_request:
     branches: ['atlas/integration-2026-12-03']
   workflow_dispatch:
