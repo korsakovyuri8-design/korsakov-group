@@ -118,7 +118,7 @@ _RU_RELATIVE = re.compile(
 )
 _RU_DETAIL = re.compile(
     r"(?:[.,;]\s*|\s+)(?:конкретно|а\s+именно|в\s+частности)\s+в\s+"
-    r"(?P<detail>[^.!?]+)\s*$", re.I,
+    r"(?P<detail>[^.!?]+)\s*[.!?]?\s*$", re.I,
 )
 _RU_PLACE_ALIASES = {"грузию": "Грузия"}
 
