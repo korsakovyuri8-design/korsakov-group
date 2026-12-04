@@ -29,7 +29,7 @@ def cmd(argv: list[str]) -> tuple[int, str]:
     try:
         p = subprocess.run(argv, capture_output=True, text=True, timeout=TIMEOUT, check=False,
                            env={"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-                                "LC_ALL": "C", "SYSTEMD_PAGER": ""})
+                                "HOME": "/root", "LC_ALL": "C", "SYSTEMD_PAGER": ""})
         return p.returncode, p.stdout
     except (OSError, subprocess.SubprocessError):
         return 255, ""
@@ -131,7 +131,7 @@ def run_preflight() -> int:
     except OSError:
         live_env = b""
     live_ttl = get_env_value(live_env, "HOTELBOT_ATLAS_SESSION_TTL_SECONDS")
-    record("CURRENT_PROCESS_TTL_RELOAD_PENDING", live_ttl is None)
+    record("CURRENT_PROCESS_TTL_APPROVED", live_ttl == str(REQUIRED_TTL).encode())
     file_env = envfile_field(ENV_PATH, "HOTELBOT_ENV")
     record("PRODUCTION_MODE_CONFIGURED", file_env == b"prod")
     file_db = envfile_field(ENV_PATH, "HOTELBOT_DATABASE_URL")
@@ -147,11 +147,20 @@ def run_preflight() -> int:
     if rc == 0:
         for route, marker in (("IMPORT_PDF_ROUTE", "location = /demo/import/pdf"),
                               ("TRIP_BEARER_ROUTE", "location = /demo/trip "),
-                              ("PLANNING_ROUTE", "location ^~ /demo/plan/"),
                               ("PRIVACY_ROUTE", "location = /privacy"),
                               ("DELETE_DATA_ROUTE", "location = /delete-data")):
             # nginx -T may contain snippets; report only whether route is present.
             record("NGINX_" + route, marker in show)
+    # The current nginx intentionally uses a broader proxy for /demo/plan/*.
+    # Confirm actual API routing rather than requiring one textual nginx syntax.
+    rc, reply = cmd(["curl", "--noproxy", "*", "--proto", "=https", "--silent",
+                     "--output", "/dev/null", "--write-out", "%{http_code}|%{content_type}",
+                     "--connect-timeout", "4", "--max-time", "8",
+                     "--resolve", "atlas.korsakovgroup.com:443:127.0.0.1",
+                     "https://atlas.korsakovgroup.com/demo/plan/role"])
+    parts = reply.strip().split("|", 1)
+    record("NGINX_PLANNING_ROUTE", rc == 0 and len(parts) == 2
+           and parts[0] == "405" and parts[1].lower().startswith("application/json"))
     for route, url in (("HEALTH", "https://atlas.korsakovgroup.com/health"),
                        ("PRIVACY", "https://atlas.korsakovgroup.com/privacy"),
                        ("DELETE_DATA", "https://atlas.korsakovgroup.com/delete-data")):
@@ -172,7 +181,7 @@ def run_preflight() -> int:
         "BACKEND_COMMAND_FACTORY", "BACKEND_COMMAND_LOOPBACK",
         "BACKEND_COMMAND_PORT", "UNIT_LAUNCH_TARGET_DECLARED",
         "UNIT_HOST_PORT_DECLARED", "SYSTEMD_ENVFILE_DECLARED",
-        "APPROVED_TTL_CONFIGURED", "PRODUCTION_MODE_CONFIGURED",
+        "APPROVED_TTL_CONFIGURED", "CURRENT_PROCESS_TTL_APPROVED", "PRODUCTION_MODE_CONFIGURED",
         "POSTGRESQL_URL_SCHEME_CONFIGURED", "DB_SCHEMA_AT_LATEST",
         "NGINX_CONFIGURATION_READABLE", "NGINX_IMPORT_PDF_ROUTE",
         "NGINX_TRIP_BEARER_ROUTE", "NGINX_PLANNING_ROUTE",
