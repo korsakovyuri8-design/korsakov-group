@@ -1,0 +1,44 @@
+name: Atlas release-readiness operations checks
+
+on:
+  push:
+    branches:
+      - atlas/release-readiness-2026-12-04
+    paths:
+      - scripts/ops/atlas-production-cutover-gate.py
+      - docs/atlas/RELEASE_PLAN_2026-12-04.md
+      - docs/atlas/TESTER_BRIEF_2026-12-04.md
+      - .github/workflows/atlas-release-readiness.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Syntax and self-test of read-only cutover gate
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/ops/atlas-production-cutover-gate.py
+          python scripts/ops/atlas-production-cutover-gate.py --self-test
+      - name: Guard against accidental production mutations
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p = Path('scripts/ops/atlas-production-cutover-gate.py')
+          s = p.read_text(encoding='utf-8')
+          for unsafe in ('systemctl restart', 'systemctl reload', 'dropdb', 'pg_restore ',
+                         'os.unlink(', 'os.remove(', 'os.replace(', 'chmod(', 'chown(', 'shutil.rmtree'):
+              assert unsafe not in s, unsafe
+          for expected in ('31536000', '0014_revenue_pageviews',
+                           'ad7dbaa23e668bad306a7cd76404921ea14c57a3'):
+              assert expected in s, expected
+          print('READ_ONLY_GUARD=PASS')
+          PY
