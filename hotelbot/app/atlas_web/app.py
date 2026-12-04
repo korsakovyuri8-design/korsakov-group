@@ -39,6 +39,8 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
+from sqlalchemy import select
 from fastapi.responses import HTMLResponse
 
 from app.atlas_web import assist, intake, ocr, view
@@ -46,7 +48,9 @@ from app.atlas_web.sessions import DemoSession, SessionStore, validate_productio
 from app.atlas_web.localization import AtlasJSONResponse as JSONResponse, choose_language, language
 from app.atlas_web.pdf_import import PDFError, PDFExtractor, MAX_PDF_BYTES
 from app.atlas_web.revenue import revenue_router
+from app import flightstatus
 from app.config import get_settings
+from app.db.models import TripItem
 from app.llm.base import LLMProvider
 from app.jobs.queue import PermanentJobError, RetryableJobError
 from app.journey import ingest, plan_answers, route_planner
@@ -57,7 +61,7 @@ log = logging.getLogger("atlas_web")
 PAGE = Path(__file__).with_name("static") / "index.html"
 SAMPLES = {"flight": "F1", "hotel": "F2", "restaurant": "F3", "transfer": "F13", "flight_change": "F1c"}
 LIMITS = {"session": (10, 60.0), "import": (30, 60.0), "read": (120, 60.0),      # requests per window (s)
-          "assist": (6, 60.0), "ocr": (10, 60.0)}
+          "assist": (6, 60.0), "ocr": (10, 60.0), "status": (12, 60.0)}
 ASSIST_UNAVAILABLE = {"code": "assist_unavailable",
                       "message": "Assisted reading is not available right now. No trip data was changed."}
 _DEFAULT = object()
@@ -129,10 +133,26 @@ def _assist_model() -> LLMProvider | None:
         "llm_timeout_seconds": settings.atlas_assist_timeout_seconds}))
 
 
+def _flight_status_service() -> flightstatus.Service | None:
+    """The live-status service, or None. Off unless the operator enables it and supplies a key."""
+    settings = get_settings()
+    if not getattr(settings, "atlas_flight_status_enabled", False):
+        return None
+    if not getattr(settings, "atlas_flight_status_api_key", ""):
+        return None
+    if getattr(settings, "atlas_flight_status_provider", "") != "aerodatabox":
+        return None
+    from app.flightstatus.aerodatabox import AeroDataBox
+    return flightstatus.Service(AeroDataBox(
+        api_key=settings.atlas_flight_status_api_key, base_url=settings.atlas_flight_status_base_url,
+        host=settings.atlas_flight_status_host, timeout=settings.atlas_flight_status_timeout_seconds))
+
+
 def create_app(*, store: SessionStore | None = None, clock: Callable[[], float] = time.monotonic,
                utcnow: Callable[[], datetime] | None = None,
                assist_llm: LLMProvider | None | object = _DEFAULT,
-               ocr_extractor: ocr.OCRExtractor | None = None) -> FastAPI:
+               ocr_extractor: ocr.OCRExtractor | None = None,
+               flight_status: flightstatus.Service | None | object = _DEFAULT) -> FastAPI:
     if store is None:
         settings = get_settings()
         validate_production_storage(settings)
@@ -145,6 +165,8 @@ def create_app(*, store: SessionStore | None = None, clock: Callable[[], float] 
     pdf_extractor = PDFExtractor()
     if assist_llm is _DEFAULT:
         assist_llm = _assist_model()
+    if flight_status is _DEFAULT:
+        flight_status = _flight_status_service()
     if ocr_extractor is None:
         ocr_settings = get_settings()
         ocr_extractor = ocr.OCRExtractor(languages=getattr(ocr_settings, "atlas_ocr_languages", "rus+eng"),
@@ -473,7 +495,59 @@ def create_app(*, store: SessionStore | None = None, clock: Callable[[], float] 
     def capabilities() -> JSONResponse:
         """What this server can do with a document, so clients offer only real choices."""
         return JSONResponse({"assist": assist_llm is not None, "ocr": ocr_extractor.available,
-                             "image_types": list(ocr.IMAGE_TYPES) if ocr_extractor.available else []})
+                             "image_types": list(ocr.IMAGE_TYPES) if ocr_extractor.available else [],
+                             "flight_status": flight_status is not None})
+
+    @app.post("/demo/flight-status")
+    async def flight_status_now(request: Request) -> JSONResponse:
+        """A live reading for one flight of the caller's trip, attributed to the outside service.
+        It is returned, never stored: the trip and the booking's own status do not change."""
+        if (refused := limited(request, "status")) is not None:
+            return refused
+        try:
+            token = bearer(request)
+            payload = json.loads(await request.body() or b"{}")
+        except ValueError:
+            return JSONResponse(status_code=400, content={"message": "Send JSON."})
+        s = store.get(token) if token else None
+        if s is None:
+            return JSONResponse(status_code=404, content=ENDED)
+        if flight_status is None:
+            return JSONResponse(status_code=503, content={
+                "code": "flight_status_unavailable",
+                "message": "Live flight status is not connected on this server."})
+        key = payload.get("key") if isinstance(payload, dict) else None
+        with s.lock:
+            item = s.db.scalar(select(TripItem).where(
+                TripItem.trip_id == s.trip_id, TripItem.identity == str(key or ""), TripItem.kind == "flight"))
+            details = dict(item.details or {}) if item is not None else None
+            s.db.rollback()  # read only; release the transaction as the trip view does
+        if details is None:
+            return JSONResponse(status_code=404, content={"code": "flight_status_no_flight",
+                                                          "message": "That flight is no longer in this trip."})
+        number, day = str(details.get("flight_number") or ""), str(details.get("service_date") or "")
+        origin, destination = str(details.get("origin") or ""), str(details.get("destination") or "")
+        if not flightstatus.valid_flight(number) or len(origin) != 3 or len(destination) != 3:
+            return JSONResponse(status_code=409, content={
+                "code": "flight_status_not_identified",
+                "message": "This booking does not name the flight and airports precisely enough for a live status."})
+        if not flightstatus.in_window(day, utcnow().date()):
+            return JSONResponse(status_code=409, content={
+                "code": "flight_status_window",
+                "message": "Live status is available from two days before departure until the day after."})
+        try:
+            found = await run_in_threadpool(lambda: flight_status.lookup(
+                flight=number, day=day, origin=origin, destination=destination, now=utcnow()))
+        except flightstatus.StatusError as error:
+            log.info("flight status lookup failed reason=%s", error)
+            return JSONResponse(status_code=502, content={
+                "code": "flight_status_failed",
+                "message": "The flight data service did not answer. Try again in a few minutes."})
+        if found is None:
+            return JSONResponse(status_code=404, content={
+                "code": "flight_status_not_found",
+                "message": "The flight data service has no single matching flight for this booking."})
+        return JSONResponse({"status": found.as_json(language.get())})
 
     @app.post("/demo/plan/role")
     async def plan_role(request: Request) -> JSONResponse:

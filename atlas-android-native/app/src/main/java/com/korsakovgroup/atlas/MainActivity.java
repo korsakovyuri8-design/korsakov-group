@@ -183,6 +183,8 @@ public final class MainActivity extends Activity {
         }
     }
 
+    /** This server has no flight data service; remembered until the process ends. */
+    private static volatile boolean liveStatusOff;
     private interface Job<T> { T run() throws Exception; }
     private interface Success<T> { void accept(State state, T value); }
 
@@ -659,7 +661,7 @@ public final class MainActivity extends Activity {
                 .setMessage(tr(
                         "• Фото и сканы: «Импорт» → выбрать файл или сфотографировать билет.\n"
                         +"• Напоминания о вылете, заезде и трансфере: «Настройки» → включить.\n"
-                        +"• В «Деталях» брони: карта, маршрут, статус рейса, календарь.\n"
+                        +"• В «Деталях» брони: карта, маршрут, календарь и статус рейса — теперь прямо в Atlas, если на сервере подключён сервис данных о рейсах.\n"
                         +"• Обратный отсчёт до вылета и местное время в пункте назначения на экране «Сегодня».\n"
                         +"• Список дел «Перед поездкой» в конце экрана «Поездка».\n"
                         +"• Нет документа — «Добавить вручную»; для пробы — «Вставить пример билета».\n"
@@ -667,7 +669,7 @@ public final class MainActivity extends Activity {
                         +"Нашли ошибку? «Настройки» → «Сообщить о проблеме».",
                         "• Photos and scans: Import → choose a file or take a photo of a ticket.\n"
                         +"• Reminders for flights, check-ins and transfers: Settings → turn on.\n"
-                        +"• In a booking's Details: map, directions, flight status, calendar.\n"
+                        +"• In a booking's Details: map, directions, calendar and flight status — now inside Atlas when the server has a flight data service connected.\n"
                         +"• A countdown to departure and the local time at your destination on Today.\n"
                         +"• A “Before you go” checklist at the end of the Trip screen.\n"
                         +"• No document? Add manually; to try it out, Paste a sample ticket.\n"
@@ -1212,8 +1214,9 @@ public final class MainActivity extends Activity {
         }
         final String status=TripActions.flightStatusQuery(item,ru());
         if (!status.isEmpty()) {
+            final String flightKey=booking.key;
             add(content,button(tr("Проверить статус рейса","Check flight status"),false,()->{shown[0].dismiss();
-                openExternal("https://www.google.com/search?q="+Uri.encode(status));}),actions==0?14:0,8);
+                checkFlightStatus(flightKey,status);}),actions==0?14:0,8);
             actions++;
         }
         final TripActions.Event event=TripActions.event(item,booking.title,null);
@@ -1221,8 +1224,8 @@ public final class MainActivity extends Activity {
             add(content,button(tr("Добавить в календарь","Add to calendar"),false,()->{shown[0].dismiss();addToCalendar(event);}),actions==0?14:0,8);
             actions++;
         }
-        if (actions>0) add(content,text(tr("Эти действия открывают карты, браузер или календарь на телефоне. Туда передаётся только адрес, номер рейса или время этой записи. Статус рейса показывает поисковая система, а не Atlas.",
-                "These actions open the maps, browser or calendar app on this phone. Only this entry's address, flight number or time is passed on. Flight status is shown by the search engine, not by Atlas."),12,MUTED),4,0);
+        if (actions>0) add(content,text(tr("Карта, маршрут и календарь открываются в приложениях телефона: туда передаётся только адрес или время этой записи. Статус рейса Atlas запрашивает через свой сервер у сервиса данных о рейсах (номер рейса, дата и аэропорты); если сервис не подключён, открывается поиск в браузере.",
+                "The map, directions and calendar open in apps on this phone: only this entry's address or time is passed on. Flight status is requested through the Atlas server from a flight data service (flight number, date and airports); when no service is connected, a browser search opens instead."),12,MUTED),4,0);
         ScrollView scroller=new ScrollView(this); scroller.addView(content);
         shown[0]=new AlertDialog.Builder(this).setTitle(booking.title).setView(scroller)
                 .setPositiveButton(tr("Закрыть", "Close"),null).show();
@@ -1946,6 +1949,38 @@ public final class MainActivity extends Activity {
 
     private void notice(String message,boolean error) {
         state.notice=message;state.noticeError=error;redraw();
+    }
+
+    /**
+     * Asks the server for a live reading of this flight. The answer is shown, never saved, and the
+     * booking's own status does not change. Without a connected data service a web search opens.
+     */
+    private void checkFlightStatus(String key,String query) {
+        TripRecord record=current();
+        final String search="https://www.google.com/search?q="+Uri.encode(query);
+        if (record==null||liveStatusOff) { openExternal(search); return; }
+        final String session=record.session;
+        final AtlasApi api=api();
+        work(tr("Запрашиваем статус рейса…","Checking flight status…"),false,()->{
+            try { return (Object) api.flightStatus(session,key); }
+            catch (AtlasApi.ApiException refused) {
+                if (refused.code==null||!refused.code.startsWith("flight_status_")) throw refused;
+                return "flight_status_unavailable".equals(refused.code)?"":refused.getMessage();
+            }
+        },(s,value)->{
+            MainActivity owner=s.owner.get();
+            if (owner==null||owner.isFinishing()||owner.isDestroyed()) return;
+            owner.showFlightStatus(value,query,search);
+        });
+    }
+
+    private void showFlightStatus(Object value,String query,String search) {
+        if ("".equals(value)) { liveStatusOff=true; openExternal(search); return; }
+        String body=value instanceof JSONObject?TripActions.liveStatus((JSONObject) value,ru()):String.valueOf(value);
+        if (body.isEmpty()) body=tr("Сервер прислал статус в неизвестном виде.","The server sent a status this version cannot read.");
+        new AlertDialog.Builder(this).setTitle(query).setMessage(body)
+                .setPositiveButton(tr("Понятно","OK"),null)
+                .setNeutralButton(tr("Искать в интернете","Search the web"),(d,w)->openExternal(search)).show();
     }
 
     private void openExternal(String address) {

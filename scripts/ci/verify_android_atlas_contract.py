@@ -21,6 +21,7 @@ def main():
                    ("android.webkit.WebView", "TrustedWebActivity", "CustomTabsIntent"))
     declared = set(re.findall(r'"(/demo/[^"]+)"', client_source))
     required = {"/demo/trip", "/demo/sample", "/demo/import", "/demo/import/pdf", "/demo/import/image", "/demo/reset",
+                "/demo/flight-status",
                 "/demo/plan/role", "/demo/plan/date", "/demo/plan/stay-intent",
                 "/demo/plan/origin", "/demo/plan/arrival-time",
                 "/demo/plan/route", "/demo/plan/mobility"}

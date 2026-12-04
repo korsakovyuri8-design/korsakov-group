@@ -147,7 +147,8 @@ def test_without_a_configured_model_nothing_is_offered():
     with make_client(None) as client:
         out = client.post("/demo/import", json={"text": RU_TICKET, "assist": True}).json()
         assert out["understood"]["outcome"] == "unreadable" and "assist_available" not in out["understood"]
-        assert client.get("/demo/capabilities").json() == {"assist": False, "ocr": False, "image_types": []}
+        assert client.get("/demo/capabilities").json() == {
+                "assist": False, "ocr": False, "image_types": [], "flight_status": False}
 
 
 def test_consented_assist_imports_the_booking_without_storing_or_logging_the_document(caplog):

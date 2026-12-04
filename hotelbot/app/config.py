@@ -36,6 +36,14 @@ class Settings(BaseSettings):
     atlas_assist_model: str = ""                  # empty = HOTELBOT_LLM_MODEL
     atlas_assist_timeout_seconds: float = Field(default=90.0, gt=0)
     # Text recognition for photos and scanned PDFs (local Tesseract; nothing leaves the server).
+    # Live flight status from an outside data service. Off unless enabled AND a key is set.
+    atlas_flight_status_enabled: bool = False
+    atlas_flight_status_provider: str = "aerodatabox"
+    atlas_flight_status_api_key: str = ""
+    atlas_flight_status_base_url: str = "https://aerodatabox.p.rapidapi.com"
+    atlas_flight_status_host: str = "aerodatabox.p.rapidapi.com"
+    atlas_flight_status_timeout_seconds: float = Field(default=12.0, gt=0)
+
     atlas_ocr_enabled: bool = True
     atlas_ocr_languages: str = "rus+eng"
 

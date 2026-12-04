@@ -167,6 +167,69 @@ public final class TripActions {
         return number + tr(ru, " статус рейса", " flight status");
     }
 
+    /**
+     * The server's live reading as plain lines, or "" when it is not in the expected shape.
+     * Nothing is inferred here: only what the reading itself states is shown.
+     */
+    public static String liveStatus(JSONObject status, boolean ru) {
+        String label = text(status, "state_label");
+        if (status == null || label.isEmpty() || label.length() > 60) return "";
+        StringBuilder out = new StringBuilder(label);
+        Object delay = status.opt("delay_minutes");
+        if (delay instanceof Integer && (Integer) delay >= 5 && !"cancelled".equals(text(status, "state"))) {
+            out.append(" · +").append(duration((Integer) delay, ru));
+        }
+        String day = text(status, "date");
+        String departure = liveSide(status.optJSONObject("departure"), day, tr(ru, "Вылет", "Departure"), ru);
+        String arrival = liveSide(status.optJSONObject("arrival"), day, tr(ru, "Прилёт", "Arrival"), ru);
+        if (!departure.isEmpty()) out.append("\n").append(departure);
+        if (!arrival.isEmpty()) out.append("\n").append(arrival);
+        String source = text(status, "source");
+        String fetched = text(status, "fetched_at");
+        if (!source.isEmpty() && source.length() <= 40) {
+            out.append("\n\n").append(tr(ru, "Источник: ", "Source: ")).append(source);
+            if (fetched.length() >= 16 && fetched.charAt(10) == 'T') {
+                out.append(tr(ru, " · получено в ", " · fetched at ")).append(fetched, 11, 16).append(" UTC");
+            }
+        }
+        String note = text(status, "note");
+        if (!note.isEmpty() && note.length() <= 300) out.append("\n").append(note);
+        return out.toString();
+    }
+
+    private static String duration(int minutes, boolean ru) {
+        if (minutes < 60) return minutes + tr(ru, " мин", " min");
+        return (minutes / 60) + tr(ru, " ч ", " h ") + (minutes % 60) + tr(ru, " мин", " min");
+    }
+
+    private static String liveSide(JSONObject side, String day, String name, boolean ru) {
+        if (side == null) return "";
+        String scheduled = liveTime(text(side, "scheduled"), day);
+        if (scheduled.isEmpty()) return "";
+        StringBuilder out = new StringBuilder(name);
+        String airport = text(side, "airport");
+        if (airport.length() == 3) out.append(' ').append(airport);
+        out.append(": ").append(scheduled);
+        String expected = liveTime(text(side, "expected"), day);
+        if (!expected.isEmpty()) out.append(" → ").append(expected);
+        livePart(out, side, "terminal", tr(ru, "терминал ", "terminal "));
+        livePart(out, side, "gate", tr(ru, "выход ", "gate "));
+        livePart(out, side, "baggage_belt", tr(ru, "багаж: лента ", "baggage belt "));
+        return out.toString();
+    }
+
+    private static void livePart(StringBuilder out, JSONObject side, String field, String name) {
+        String value = text(side, field);
+        if (!value.isEmpty() && value.length() <= 8) out.append(" · ").append(name).append(value);
+    }
+
+    /** "2026-10-18T10:25" → "10:25", with the date added when it is not the flight's own day. */
+    private static String liveTime(String local, String day) {
+        if (local.length() != 16 || local.charAt(10) != 'T' || local.charAt(13) != ':') return "";
+        String time = local.substring(11);
+        return local.startsWith(day) && !day.isEmpty() ? time : time + " (" + local.substring(0, 10) + ")";
+    }
+
     /** A calendar entry for this booking, or null when its time is not known precisely enough. */
     public static Event event(JSONObject item, String title, TimeZone device) {
         if (item == null) return null;

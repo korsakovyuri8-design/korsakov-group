@@ -120,6 +120,28 @@ public final class TripActionsTest {
         assertEquals("", TripActions.flightStatusQuery(odd, false));
     }
 
+    @Test public void liveStatusShowsOnlyWhatTheReadingStates() throws Exception {
+        JSONObject status = new JSONObject()
+                .put("flight", "DM1432").put("date", "2026-10-18").put("state", "delayed")
+                .put("state_label", "Задержан").put("delay_minutes", 95)
+                .put("departure", new JSONObject().put("airport", "LHR").put("scheduled", "2026-10-18T10:25")
+                        .put("expected", "2026-10-18T12:00").put("terminal", "5").put("gate", ""))
+                .put("arrival", new JSONObject().put("airport", "TGD").put("scheduled", "2026-10-18T23:40")
+                        .put("expected", "2026-10-19T01:15").put("terminal", "").put("gate", "").put("baggage_belt", "3"))
+                .put("source", "aerodatabox").put("fetched_at", "2026-10-18T08:02:11+00:00")
+                .put("note", "Данные стороннего сервиса.");
+        assertEquals("Задержан · +1 ч 35 мин\n"
+                + "Вылет LHR: 10:25 → 12:00 · терминал 5\n"
+                + "Прилёт TGD: 23:40 → 01:15 (2026-10-19) · багаж: лента 3\n\n"
+                + "Источник: aerodatabox · получено в 08:02 UTC\nДанные стороннего сервиса.",
+                TripActions.liveStatus(status, true));
+        JSONObject bare = new JSONObject().put("state", "unknown").put("state_label", "Status unknown")
+                .put("delay_minutes", JSONObject.NULL).put("departure", new JSONObject().put("scheduled", "soon"));
+        assertEquals("Status unknown", TripActions.liveStatus(bare, false));
+        assertEquals("", TripActions.liveStatus(new JSONObject().put("state", "landed"), false));
+        assertEquals("", TripActions.liveStatus(null, true));
+    }
+
     @Test public void sharedSummaryLeavesOutBookingReferences() throws Exception {
         String text = TripActions.summary("Черногория", trip(flight("confirmed"), hotel()), true);
         assertTrue(text.startsWith("Черногория\nLondon → Kotor\n18–21 Oct 2026\n"));

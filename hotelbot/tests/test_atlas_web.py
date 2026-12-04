@@ -201,6 +201,9 @@ def test_only_consented_assisted_reading_may_reach_a_model_and_nothing_imports_a
         assert not [m for m in mods if m.startswith(("httpx", "requests", "urllib"))], f
         if f.name not in allowed_llm:
             assert not [m for m in mods if m.startswith("app.llm")], f
+        # The live flight-status service is wired in by app.py only; its HTTP adapter lives outside this package.
+        if f.name != "app.py":
+            assert not [m for m in mods if m.startswith("app.flightstatus")], f
 
 
 def test_assisted_reading_is_off_by_default(monkeypatch):

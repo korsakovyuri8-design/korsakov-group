@@ -145,6 +145,27 @@ public final class AtlasApi {
                 defaultLanguage, defaultTimezone, assist), session, true, defaultLanguage);
     }
 
+    /**
+     * A live reading for one flight of this trip from the server's flight data service. Read only:
+     * the server stores nothing and the trip does not change, so a failure is never "uncertain".
+     */
+    public JSONObject flightStatus(String session, String key) throws IOException {
+        requireToken(session, defaultLanguage);
+        if (key == null || key.isEmpty() || key.length() > 512) throw error(404, "flight_status_no_flight", false, defaultLanguage);
+        try {
+            byte[] body = new JSONObject().put("key", key).toString().getBytes(StandardCharsets.UTF_8);
+            JSONObject status = request("POST", "/demo/flight-status", body, "application/json; charset=utf-8",
+                    session, defaultLanguage, null, false).optJSONObject("status");
+            if (status == null) throw error(0, "invalid_response", false, defaultLanguage);
+            return status;
+        } catch (ApiException refused) {
+            if (!refused.outcomeUncertain) throw refused;
+            throw new ApiException(refused.status, refused.code, false, refused.getMessage());
+        } catch (JSONException invalid) {
+            throw error(0, "invalid_response", false, defaultLanguage);
+        }
+    }
+
     public void deleteTrip(String session) throws IOException {
         deleteTrip(session, defaultLanguage);
     }
@@ -297,7 +318,7 @@ public final class AtlasApi {
                     }
                 }
                 // A named refusal is the server's own statement that nothing was changed.
-                boolean named = code.startsWith("ocr_") || code.startsWith("image_") || "assist_unavailable".equals(code);
+                boolean named = code.startsWith("ocr_") || code.startsWith("image_") || code.startsWith("flight_status_") || "assist_unavailable".equals(code);
                 throw error(status, code, mutation && status >= 500 && !named, language);
             }
             if (mime == null || !mime.toLowerCase(Locale.ROOT).startsWith("application/json")) {
@@ -349,6 +370,9 @@ public final class AtlasApi {
                 || "ocr_no_text".equals(code) || "ocr_timeout".equals(code) || "ocr_busy".equals(code)
                 || "ocr_unavailable".equals(code) || "ocr_failed".equals(code)
                 || "assist_unavailable".equals(code)
+                || "flight_status_unavailable".equals(code) || "flight_status_no_flight".equals(code)
+                || "flight_status_not_identified".equals(code) || "flight_status_window".equals(code)
+                || "flight_status_failed".equals(code) || "flight_status_not_found".equals(code)
                 || "plan_date_invalid".equals(code);
     }
 
@@ -380,6 +404,12 @@ public final class AtlasApi {
             case "ocr_unavailable": message = ru ? "Распознавание фото и сканов сейчас недоступно на сервере. Вставьте текст подтверждения." : "Photo and scan recognition is not available on the server right now. Paste the booking text instead."; break;
             case "ocr_failed": message = ru ? "Не удалось распознать текст в документе. Поездка не изменена." : "The text in this document could not be recognised. No trip data changed."; break;
             case "assist_unavailable": message = ru ? "Распознавание с помощью ИИ сейчас недоступно. Поездка не изменена." : "Assisted (AI) reading is not available right now. No trip data changed."; break;
+            case "flight_status_unavailable": message = ru ? "Живой статус рейсов на сервере не подключён." : "Live flight status is not connected on the server."; break;
+            case "flight_status_no_flight": message = ru ? "Этого рейса больше нет в поездке. Обновите поездку." : "That flight is no longer in this trip. Refresh the trip."; break;
+            case "flight_status_not_identified": message = ru ? "В этой брони рейс и аэропорты указаны недостаточно точно для живого статуса." : "This booking does not name the flight and airports precisely enough for a live status."; break;
+            case "flight_status_window": message = ru ? "Живой статус доступен за два дня до вылета и до следующего дня после него." : "Live status is available from two days before departure until the day after."; break;
+            case "flight_status_failed": message = ru ? "Сервис данных о рейсах не ответил. Повторите через несколько минут." : "The flight data service did not answer. Try again in a few minutes."; break;
+            case "flight_status_not_found": message = ru ? "Сервис данных о рейсах не нашёл однозначно подходящий рейс для этой брони." : "The flight data service has no single matching flight for this booking."; break;
             case "invalid_response": case "redirect_refused":
                 message = ru ? "Сервис вернул неподходящий ответ. Результат не подтверждён." : "The service returned an unexpected response. The result is unconfirmed."; break;
             case "reset_unconfirmed": message = ru ? "Удаление не подтверждено. Доступ к поездке сохранён." : "Deletion was not confirmed. Access to this trip is kept."; break;

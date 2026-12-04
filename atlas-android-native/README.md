@@ -218,3 +218,11 @@ trip deletion. Complete privacy/deployment and feature decisions before wider te
 - Trip → "Before you go": a to-do list per trip with a starter set, own items, ticks and removal (`data/Checklist`). Stored in the private preference file `atlas_checklists` on the phone, removed with the trip, never sent to the server and excluded from backups like all app data.
 - Today shows the current local time where the next flight lands and the difference from the phone (`TripActions.destinationClock`), only when the server supplied that airport's time zone.
 - Not added on purpose: removing a single booking from a trip. Trip evidence on the server is append-only; a removal needs a design decision, not a client-side hide.
+
+## Atlas 0.5.0 — live flight status through the server (source only)
+
+- Version `0.5.0`, versionCode `14`.
+- Details of a flight → "Check flight status" now asks the Atlas server (`POST /demo/flight-status`, `AtlasApi.flightStatus`) and shows the reading in a dialog: state, scheduled and expected times, terminal, gate, baggage belt, source and fetch time (`TripActions.liveStatus`). The reading is shown, never saved; the booking's own status still comes only from the provider's document.
+- The server has the service off by default. When it answers `flight_status_unavailable`, the app opens the previous web search and stops asking until the process ends. Other refusals (outside the two-days-before to day-after window, flight not identified, no single match, service did not answer) are shown with a "Search the web" button.
+- What leaves the phone: only the trip key and the booking's identity. The server sends the flight number and date to the data service; see `docs/atlas/FLIGHT_STATUS.md`.
+- Not verified: the AeroDataBox adapter was written without access to its documentation and has not been run against the live service. Verify with a real key before enabling it for testers.
