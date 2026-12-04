@@ -148,6 +148,10 @@ public final class AtlasApi {
             if(field!=null)payload.put(field,value);
             return result(request("POST",route,payload.toString().getBytes(StandardCharsets.UTF_8),
                     "application/json; charset=utf-8",session,defaultLanguage,defaultTimezone),session,false,defaultLanguage);
+        } catch(ApiException rejected) {
+            if (action == PlanAction.DATE && rejected.status == 400)
+                throw error(400, "plan_date_invalid", false, defaultLanguage);
+            throw rejected;
         } catch(JSONException exception) {
             throw error(400, "invalid_text", false, defaultLanguage);
         }
@@ -281,7 +285,8 @@ public final class AtlasApi {
                 || "pdf_too_many_pages".equals(code) || "pdf_encrypted".equals(code)
                 || "pdf_no_text".equals(code) || "pdf_too_much_text".equals(code)
                 || "pdf_timeout".equals(code) || "pdf_busy".equals(code)
-                || "pdf_content_type".equals(code);
+                || "pdf_content_type".equals(code)
+                || "plan_date_invalid".equals(code);
     }
 
     private static ApiException error(int status, String code, boolean uncertain, String language) {
@@ -293,6 +298,7 @@ public final class AtlasApi {
             case "text_too_large": message = ru ? "Текст слишком большой: предел 150 КБ." : "The text exceeds the 150 KB limit."; break;
             case "unreadable": message = ru ? "Atlas пока не распознал этот формат. Поездка не изменена." : "Atlas could not read this format. No trip data changed."; break;
             case "ambiguous": message = ru ? "Не удалось определить, к какой брони относится изменение. Поездка не изменена." : "Atlas could not identify which booking this changes. No trip data changed."; break;
+            case "plan_date_invalid": message = ru ? "Не удалось сохранить дату поездки." : "The trip date could not be saved."; break;
             case "pdf_too_large": message = ru ? "PDF больше 5 МБ." : "The PDF exceeds the 5 MB limit."; break;
             case "pdf_too_many_pages": message = ru ? "В PDF больше 20 страниц." : "The PDF exceeds the 20-page limit."; break;
             case "pdf_no_text": message = ru ? "В PDF нет читаемого текста. Вставьте текст подтверждения вручную." : "The PDF has no readable text. Paste the booking text instead."; break;
