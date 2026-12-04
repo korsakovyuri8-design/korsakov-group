@@ -79,6 +79,15 @@ IMAGE_ROUTE = "location = /demo/import/image"
 BACKUPS = Path("/root/atlas-backups")
 
 
+def photo_route_check():
+    """An empty request to the photo route must be refused by the API in JSON, whichever backend
+    version is running; an HTML page means the site, not the API, answered it."""
+    status, content_type, rc = local_request("/demo/import/image")
+    print("PHOTO_ROUTE_STATUS={} JSON={}".format(
+        status, "YES" if content_type.lower().startswith("application/json") else "NO"), flush=True)
+    return rc == 0 and status.startswith("4") and content_type.lower().startswith("application/json")
+
+
 def upgrade_snippet():
     """Add the photo route to a snippet this script wrote earlier; restore it if nginx objects."""
     previous = SNIPPET.read_bytes()
@@ -93,7 +102,8 @@ def upgrade_snippet():
         check(run(["nginx", "-t"]).returncode == 0, "nginx -t failed")
         check(run(["systemctl", "reload", "nginx"]).returncode == 0, "nginx reload failed")
         check(live_route_check(), "Native API route check failed; rolling back")
-    except Exception:
+        check(photo_route_check(), "Photo route is not answered by the Atlas API; rolling back")
+    except BaseException:  # also an interrupted run must not leave a half-applied change
         atomic(SNIPPET, previous)
         run(["nginx", "-t"])
         run(["systemctl", "reload", "nginx"])

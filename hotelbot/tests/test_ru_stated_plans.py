@@ -199,7 +199,9 @@ def test_plan_placeholder_title_is_russian_in_the_import_card():
 def test_everyday_russian_phrasings_are_plans_with_loose_timing_kept_verbatim():
     cases = {
         "Мы летим в Турцию в июле": {"place": "Турция", "timing_text": "в июле"},
-        "Буду в Алматы с 3 по 5 мая": {"place": "Алматы", "date_text": "3–5 May"},
+        "Летим в Алматы с 3 по 5 мая": {"place": "Алматы", "date_text": "3–5 May"},
+        "Лечу в Стамбул сегодня вечером": {"place": "Стамбул", "timing_text": "сегодня вечером"},
+        "Отпуск в Грецию в начале июля": {"place": "Греция", "timing_text": "в начале июля"},
         "Командировка в Москву 12 марта 2027": {"place": "Москва", "date_text": "12 March 2027"},
         "Отпуск в Грецию летом": {"place": "Греция", "timing_text": "летом"},
         "Улетаю в Дубай через 3 дня": {"place": "Дубай", "timing_text": "через 3 дня"},
@@ -221,5 +223,16 @@ def test_everyday_russian_phrasings_are_plans_with_loose_timing_kept_verbatim():
 
 
 def test_a_time_word_is_not_mistaken_for_a_destination():
-    for phrase in ("Отпуск в июле", "Буду в 5 вечера", "Еду на выходные", "Буду в пятницу"):
+    for phrase in ("Отпуск в июле", "Отпуск в начале июля", "Еду на выходные", "Еду на выходные в Ташкент",
+                   "Летим в Сочи летом, в июле", "Летим в Стамбул в мая", "Отпуск на неделю"):
         assert plan.parse(intake.prepare(phrase)) is None, phrase
+
+
+def test_ordinary_sentences_and_document_lines_are_not_plans():
+    for phrase in ("Буду в офисе завтра", "Буду на связи", "Буду в восторге", "Поездка на такси",
+                   "Будем на рейсе Аэрофлота завтра", "Поездка в Ташкент отменена",
+                   "Отпуск в Турции\nОтель Rixos Premium\nБронирование подтверждено",
+                   "Командировка в Ташкент\nГостиница Хилтон\nзаезд завтра"):
+        raw = intake.prepare(phrase)
+        assert plan.parse(raw) is None, phrase
+        assert intake.recognise(raw) != "plan_statement", phrase

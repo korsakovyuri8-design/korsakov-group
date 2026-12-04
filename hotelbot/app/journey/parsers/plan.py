@@ -111,11 +111,12 @@ def _rest_after_intent(text: str) -> tuple[str | None, str | None]:
 _RU_GO = re.compile(
     r"^\s*(?:(?:я|мы)\s+)?(?:"
     r"поеду|поедем|еду|едем|лечу|летим|полечу|полетим|улетаю|улетаем|"
-    r"отправляюсь|отправляемся|буду|будем|"
+    r"отправляюсь|отправляемся|"
     r"(?:собираюсь|собираемся|планирую|планируем|хочу|хотим)\s+"
-    r"(?:поехать|полететь|слетать|съездить|побывать)|"
-    r"(?:поездка|командировка|путешествие|отпуск)"
-    r")\s+(?:в|на)\s+(?P<rest>[^\n]+)$", re.I,
+    r"(?:поехать|полететь|слетать|съездить|побывать)"
+    r")\s+(?:в|на)\s+(?P<rest>[^\n]+)$|"
+    # A bare heading names a destination only with "в": "Поездка на такси" is not a place.
+    r"^\s*(?:поездка|командировка|путешествие|отпуск)\s+в\s+(?P<rest2>[^\n]+)$", re.I,
 )
 _RU_MONTHS = {
     "января": "January", "февраля": "February", "марта": "March",
@@ -135,10 +136,11 @@ _RU_RELATIVE = re.compile(
     r"(?:пару|[2-9]|1[0-9]|два|две|три|четыре|пять|шесть)\s+(?:дня|дней|недели|недель|месяца|месяцев))|"
     r"на\s+следующей\s+неделе|в\s+следующем\s+месяце|"
     r"(?:на|в)\s+(?:эти\s+|этих\s+|следующие\s+|следующих\s+)?выходны[ех]|"
-    r"в\s+(?:начале\s+|середине\s+|конце\s+)?(?:январе|феврале|марте|апреле|мае|июне|июле|августе|"
-    r"сентябре|октябре|ноябре|декабре|января|февраля|марта|апреля|мая|июня|июля|августа|"
+    r"в\s+(?:январе|феврале|марте|апреле|мае|июне|июле|августе|сентябре|октябре|ноябре|декабре)|"
+    r"в\s+(?:начале|середине|конце)\s+(?:января|февраля|марта|апреля|мая|июня|июля|августа|"
     r"сентября|октября|ноября|декабря)|"
-    r"летом|зимой|весной|осенью|сегодня|завтра|послезавтра)\b", re.I,
+    r"летом|зимой|весной|осенью|"
+    r"(?:сегодня|завтра|послезавтра)(?:\s+(?:утром|днём|днем|вечером|ночью))?)\b", re.I,
 )
 _RU_DETAIL = re.compile(
     r"(?:[.,;]\s*|\s+)(?:конкретно|а\s+именно|в\s+частности)\s+в\s+"
@@ -159,9 +161,16 @@ _RU_PLACE_ALIASES = {
 }
 
 
+# A word that tells when, or that belongs to a booking document, means the rest is not just a place.
 _RU_NOT_A_PLACE = frozenset(
     "январе феврале марте апреле мае июне июле августе сентябре октябре ноябре декабре "
-    "выходные выходных отпуск командировку понедельник вторник среду четверг пятницу субботу воскресенье".split()
+    "января февраля марта апреля мая июня июля августа сентября октября ноября декабря "
+    "начале середине конце выходные выходных отпуск командировку неделю месяц год "
+    "понедельник вторник среду четверг пятницу субботу воскресенье "
+    "утром днём днем вечером ночью сегодня завтра послезавтра летом зимой весной осенью".split()
+)
+_RU_DOCUMENT_WORD = re.compile(
+    r"подтвержд|отмен|бронь|брони|отел|гостиниц|рейс|заезд|выезд|билет|вылет|прил[её]т|оплач|номер", re.I,
 )
 
 
@@ -174,7 +183,7 @@ def _russian_plan(text: str, evidence: str) -> Parsed | None:
     match = _RU_GO.fullmatch(text)
     if not match:
         return None
-    rest = match.group("rest")
+    rest = match.group("rest") or match.group("rest2")
     detail = _RU_DETAIL.search(rest)
     requested_cities = detail.group("detail").strip(" ,.;:-") if detail else None
     if detail:
@@ -182,17 +191,22 @@ def _russian_plan(text: str, evidence: str) -> Parsed | None:
     relative = _RU_RELATIVE.search(rest)
     relative_text = relative.group(0) if relative else None
     if relative:
-        rest = (rest[:relative.start()] + rest[relative.end():]).strip(" ,.;:-")
+        rest = (rest[:relative.start()] + " " + rest[relative.end():]).strip(" ,.;:-")
+        if _RU_RELATIVE.search(rest):
+            return None  # two loose timings ("летом, в июле"): ask rather than pick one
     date = _RU_DATE.search(rest)
     if date:
-        rest = (rest[:date.start()] + rest[date.end():]).strip(" ,.;:-")
-    place_evidence = rest.strip(" ,.;:!?-")
+        rest = (rest[:date.start()] + " " + rest[date.end():]).strip(" ,.;:-")
+    place_evidence = " ".join(rest.split()).strip(" ,.;:!?-")
     if not place_evidence or len(place_evidence) > 80 or len(place_evidence.split()) > 6:
         return None
     if any(c.isdigit() for c in place_evidence):
         return None
-    if place_evidence.casefold() in _RU_NOT_A_PLACE:
-        return None  # "Отпуск в июле" names a time, not a destination
+    words = [w.strip(" ,.;:!?-").casefold() for w in place_evidence.split()]
+    if any(w in _RU_NOT_A_PLACE or w in ("в", "на", "с", "по", "до") for w in words):
+        return None  # "Отпуск в июле", "на выходные в Ташкент": a time is tangled into the place
+    if _RU_DOCUMENT_WORD.search(place_evidence) or any(mark in place_evidence for mark in ",;:"):
+        return None  # reads like a line from a confirmation, not a traveller's own sentence
     if requested_cities and len(requested_cities) > 140:
         return None
     place = _RU_PLACE_ALIASES.get(place_evidence.casefold(), place_evidence)
@@ -222,7 +236,8 @@ def parse(raw: str) -> Parsed | None:
         return None
     text = " ".join(t for t, _ in body).strip()
 
-    russian = _russian_plan(text, "\n".join(line for _, line in body))
+    # A traveller's sentence is one line; several lines are a document and must not be read as a plan.
+    russian = _russian_plan(text, "\n".join(line for _, line in body)) if len(body) == 1 else None
     if russian is not None:
         return russian
 

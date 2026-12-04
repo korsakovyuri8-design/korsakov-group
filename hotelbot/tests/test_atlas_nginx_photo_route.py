@@ -40,6 +40,7 @@ def publisher(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "BACKUPS", tmp_path / "backups")
     monkeypatch.setattr(module, "find_vhost", lambda: (vhost, body, body.rindex("}")))
     monkeypatch.setattr(module, "live_route_check", lambda attempts=10: True)
+    monkeypatch.setattr(module, "local_request", lambda path: state.get("photo", ("405", "application/json", 0)))
     monkeypatch.setattr(module.os, "geteuid", lambda: 0)
     return module, state, calls, vhost
 
@@ -105,3 +106,12 @@ def test_current_snippet_is_recognised_as_already_managed(publisher, monkeypatch
     module.SNIPPET.write_text(module.SNIPPET_TEXT)
     assert _main(module, monkeypatch, "--apply") == 0
     assert "NGINX_NATIVE_API_ROUTES=ALREADY_MANAGED" in capsys.readouterr().out
+
+
+def test_photo_route_answered_by_the_website_is_rolled_back(publisher, monkeypatch):
+    module, state, _, _ = publisher
+    module.SNIPPET.write_text(module.SNIPPET_TEXT_V1)
+    state["photo"] = ("200", "text/html", 0)
+    with pytest.raises(RuntimeError, match="Photo route"):
+        _main(module, monkeypatch, "--apply")
+    assert module.SNIPPET.read_text() == module.SNIPPET_TEXT_V1

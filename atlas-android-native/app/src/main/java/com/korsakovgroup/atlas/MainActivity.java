@@ -98,6 +98,7 @@ public final class MainActivity extends Activity {
     private LinearLayout root;
     private LinearLayout body;
     private LinearLayout navBar;
+    private ScrollView scroller;
 
     /** Process-scoped state keeps in-flight work and text through rotation, never an Activity. */
     private static final class State {
@@ -139,6 +140,7 @@ public final class MainActivity extends Activity {
         String quietTrip;
         long quietAt;
         boolean quietRunning;
+        boolean keepScroll; // a silent refresh must not throw the reader back to the top
 
         State(Context context) throws IOException {
             app = context.getApplicationContext();
@@ -409,6 +411,8 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        // The countdown on Today is worked out when the screen is drawn; draw it again after time away.
+        if (state != null && state.loaded && !state.busy && state.welcomeCompleted && state.tab == TODAY && body != null) redraw();
         quietRefresh();
     }
 
@@ -434,6 +438,7 @@ public final class MainActivity extends Activity {
             final AtlasApi.Result result = fetched;
             s.main.post(() -> {
                 s.quietRunning = false;
+                if (result == null) s.quietAt = 0; // offline or refused: try again the next time Atlas is opened
                 // Anything the person started meanwhile wins; its own response is newer than this one.
                 if (result == null || s.busy || s.operation != started || s.pendingSave != null) return;
                 if (result.trip.toString().equals(trip.trip.toString())) return;
@@ -445,7 +450,7 @@ public final class MainActivity extends Activity {
                             if (s.busy || s.operation != started) return;
                             s.trips = records;
                             syncReminders(s);
-                            if (s.tab != IMPORT) notifyOwner(s);
+                            if (s.tab != IMPORT) { s.keepScroll = true; notifyOwner(s); s.keepScroll = false; }
                         });
                     } catch (IOException ignored) { /* the saved copy stays as it was */ }
                 });
@@ -480,6 +485,8 @@ public final class MainActivity extends Activity {
 
     private void redraw() {
         if (state == null || isFinishing() || isDestroyed()) return;
+        final int keepY = state.keepScroll && scroller != null ? scroller.getScrollY() : 0;
+        scroller = null;
         navBar = null;
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -521,6 +528,8 @@ public final class MainActivity extends Activity {
         body.setPadding(dp(22), dp(22), dp(22), dp(20));
         scroll.addView(body, new ScrollView.LayoutParams(-1,-2));
         root.addView(scroll, new LinearLayout.LayoutParams(-1,0,1));
+        scroller = scroll;
+        if (keepY > 0) scroll.post(() -> scroll.scrollTo(0, keepY));
         addNotice();
         if (state.tab == TODAY) renderToday();
         else if (state.tab == TRIP) renderTrip();
@@ -618,13 +627,18 @@ public final class MainActivity extends Activity {
 
     /** A fictional ticket for a week from today, so import, countdown and reminders can be tried at once. */
     private void pasteSample() {
-        if (state.busy) return;
+        if (state.busy || !state.importText.trim().isEmpty() || !canChange()) return;
+        // A made-up flight must not land in a real trip, where it would also schedule real reminders.
+        if (current()!=null) {
+            select(state,null);
+            if (state.newTripLabel.trim().isEmpty()) state.newTripLabel=tr("Пример билета","Sample ticket");
+        }
         Calendar when=Calendar.getInstance();
         when.add(Calendar.DAY_OF_MONTH,7);
         state.importText=TripActions.sampleConfirmation(ru(),when.get(Calendar.DAY_OF_MONTH),when.get(Calendar.MONTH)+1,when.get(Calendar.YEAR));
         state.assistOffer=false;
-        notice(tr("Это вымышленный билет: рейс, имя и код брони придуманы. Нажмите «Импортировать текст».",
-                "This is a fictional ticket: the flight, name and booking code are made up. Tap Import text."),false);
+        notice(tr("Это вымышленный билет: рейс, имя и код брони придуманы. Он попадёт в отдельную учебную поездку. Нажмите «Импортировать текст».",
+                "This is a fictional ticket: the flight, name and booking code are made up. It goes into a separate practice trip. Tap Import text."),false);
     }
 
     private String appVersion() {
@@ -1809,7 +1823,10 @@ public final class MainActivity extends Activity {
             dialog.dismiss();
             final TripStore store=state.store;
             work(tr("Сохраняем…","Saving…"),false,()->{
-                TripRecord saved=store.save(title,record.session,record.trip);
+                // Save the snapshot that is on disk now: a silent refresh may have replaced the one the dialog saw.
+                JSONObject latest=record.trip;
+                for (TripRecord stored:store.list()) if (stored.session.equals(record.session)) latest=stored.trip;
+                TripRecord saved=store.save(title,record.session,latest);
                 return new Saved(saved,store.list(),null,null);
             },(s,saved)->{
                 s.trips=saved.records;
