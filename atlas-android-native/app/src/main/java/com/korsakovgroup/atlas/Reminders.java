@@ -45,6 +45,8 @@ final class Reminders {
 
     /** Android 13+ shows nothing until the person allows notifications for Atlas. */
     static boolean permitted(Context context) {
+        NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager != null && !manager.areNotificationsEnabled()) return false; // switched off in the phone settings
         return Build.VERSION.SDK_INT < 33
                 || context.checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED;
     }
@@ -60,7 +62,7 @@ final class Reminders {
 
     /** Replaces every scheduled reminder with the set that follows from the saved trips.
      *  Only reminder ids are remembered outside the encrypted vault; texts live in the pending alarms. */
-    static int sync(Context context, List<TripRecord> trips, boolean ru) {
+    static synchronized int sync(Context context, List<TripRecord> trips, boolean ru) {
         Context app = context.getApplicationContext();
         AlarmManager alarms = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
         if (alarms == null) return 0;

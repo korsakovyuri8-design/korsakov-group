@@ -117,19 +117,21 @@ export function ImportPage() {
         </div>
 
         {isLive && <div className="mt-6 rounded-xl border border-border p-4">
-          <label className="flex items-center gap-2 font-medium" htmlFor="booking-pdf"><FileUp className="size-4" />{t("Upload PDF")}</label>
-          <p className="mt-2 text-xs text-muted-foreground">{t("PDF up to 5 MB and 20 pages. Scanned pages are read on the Atlas server; password-protected files are not supported.")}</p>
-          <input id="booking-pdf" type="file" accept="application/pdf,.pdf" disabled={busy} className="mt-3 block w-full text-sm" onChange={(event) => {
+          <label className="flex items-center gap-2 font-medium" htmlFor="booking-pdf"><FileUp className="size-4" />{t("Upload a PDF or photo")}</label>
+          <p className="mt-2 text-xs text-muted-foreground">{t("PDF up to 5 MB and 20 pages, or a JPEG, PNG or WebP photo up to 8 MB. Scans and photos are read on the Atlas server; password-protected files are not supported.")}</p>
+          <input id="booking-pdf" type="file" accept="application/pdf,.pdf,image/jpeg,image/png,image/webp" disabled={busy} className="mt-3 block w-full text-sm" onChange={(event) => {
             const selected = event.target.files?.[0];
             if (!selected) { setFile(null); return; }
-            if (selected.size > 5 * 1024 * 1024 || !selected.name.toLowerCase().endsWith(".pdf")) {
-              event.target.value = ""; setFile(null); setResult({ ok: false, reason: "unsupported", message: t("Choose a PDF file up to 5 MB.") }); return;
+            const photo = ["image/jpeg", "image/png", "image/webp"].includes(selected.type);
+            const pdf = selected.name.toLowerCase().endsWith(".pdf");
+            if ((!photo && !pdf) || selected.size > (photo ? 8 : 5) * 1024 * 1024) {
+              event.target.value = ""; setFile(null); setResult({ ok: false, reason: "unsupported", message: t("Choose a PDF up to 5 MB or a JPEG, PNG or WebP photo up to 8 MB.") }); return;
             }
             setFile(selected); setResult(null);
           }} />
           {file && <button className="mt-2 text-sm underline" disabled={busy} onClick={() => { setFile(null); const input = document.getElementById("booking-pdf") as HTMLInputElement | null; if (input) input.value = ""; }}>{t("Remove file")}</button>}
         </div>}
-        <p className="mt-4 text-xs text-muted-foreground">{t("The original text or PDF is not saved. Keep your booking confirmations.")}</p>
+        <p className="mt-4 text-xs text-muted-foreground">{t("The original text, PDF or photo is not saved. Keep your booking confirmations.")}</p>
 
         <p className="mt-8 flex gap-2 text-sm text-muted-foreground"><ShieldCheck className="size-4 shrink-0" /> {t(" Atlas never invents a booking. A plan you state stays tentative until there is evidence to confirm it.")}</p>
       </div>

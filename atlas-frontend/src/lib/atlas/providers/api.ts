@@ -760,9 +760,11 @@ export const ApiAtlasProvider: AtlasProvider = {
       const tz = clientTimezone();
       if ("file" in input) {
         const token = session.get();
-        return toResult(await request<Obj>("/demo/import/pdf", {
+        // A photo or screenshot goes to the recognition route; everything else stays a PDF upload.
+        const image = ["image/jpeg", "image/png", "image/webp"].includes(input.file.type);
+        return toResult(await request<Obj>(image ? "/demo/import/image" : "/demo/import/pdf", {
           method: "POST", body: input.file,
-          headers: { "Content-Type": "application/pdf", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(tz ? { "X-Atlas-Timezone": tz } : {}) },
+          headers: { "Content-Type": image ? input.file.type : "application/pdf", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(tz ? { "X-Atlas-Timezone": tz } : {}) },
         }));
       }
       const body = { ...input, ...(session.get() ? { session: session.get() } : {}), ...(tz ? { client_timezone: tz } : {}) };

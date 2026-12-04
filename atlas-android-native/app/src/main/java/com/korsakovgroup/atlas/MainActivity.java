@@ -209,8 +209,6 @@ public final class MainActivity extends Activity {
         // Queue a first-launch share while the encrypted trip list is loading.
         // Starting PDF metadata work before this load would leave loaded=false.
         if (savedInstanceState == null) {
-            // A fresh start has no draft, so a ticket photo left in the cache belongs to nothing.
-            if (state.pdfUri == null && state.queuedIncoming == null) CaptureProvider.clear(this);
             readIncoming(getIntent());
         }
     }
@@ -293,7 +291,7 @@ public final class MainActivity extends Activity {
                     s.progress = "";
                     success.accept(s, value);
                     if (s.pdfUri == null && s.queuedIncoming == null) CaptureProvider.clear(s.app);
-                    Reminders.sync(s.app, s.trips, "ru".equals(s.language));
+                    syncReminders(s);
                     notifyOwner(s);
                 });
             } catch (Exception error) {
@@ -445,7 +443,7 @@ public final class MainActivity extends Activity {
                         s.main.post(() -> {
                             if (s.busy || s.operation != started) return;
                             s.trips = records;
-                            Reminders.sync(s.app, s.trips, "ru".equals(s.language));
+                            syncReminders(s);
                             if (s.tab != IMPORT) notifyOwner(s);
                         });
                     } catch (IOException ignored) { /* the saved copy stays as it was */ }
@@ -1100,7 +1098,7 @@ public final class MainActivity extends Activity {
                 openExternal("https://www.google.com/search?q="+Uri.encode(status));}),actions==0?14:0,8);
             actions++;
         }
-        final TripActions.Event event=TripActions.event(item,booking.title,TimeZone.getDefault());
+        final TripActions.Event event=TripActions.event(item,booking.title,null);
         if (event!=null) {
             add(content,button(tr("Добавить в календарь","Add to calendar"),false,()->{shown[0].dismiss();addToCalendar(event);}),actions==0?14:0,8);
             actions++;
@@ -1210,7 +1208,17 @@ public final class MainActivity extends Activity {
                     extras.putBoolean("android.content.extra.IS_SENSITIVE",true); // keeps the key out of the clipboard preview
                     clip.getDescription().setExtras(extras);
                     clipboard.setPrimaryClip(clip);
-                    if (Build.VERSION.SDK_INT<33) Toast.makeText(this,tr("Ключ скопирован","Key copied"),Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this,tr("Ключ скопирован. Через минуту Atlas уберёт его из буфера обмена.","Key copied. Atlas clears it from the clipboard in a minute."),Toast.LENGTH_LONG).show();
+                    final Context app=getApplicationContext();
+                    state.main.postDelayed(()->{
+                        try {
+                            ClipboardManager board=(ClipboardManager)app.getSystemService(CLIPBOARD_SERVICE);
+                            ClipData now=board==null?null:board.getPrimaryClip();
+                            if (now==null || now.getItemCount()==0 || !line.contentEquals(String.valueOf(now.getItemAt(0).getText()))) return;
+                            if (Build.VERSION.SDK_INT>=28) board.clearPrimaryClip();
+                            else board.setPrimaryClip(ClipData.newPlainText("",""));
+                        } catch (RuntimeException ignored) { /* Android 10+ hides the clipboard from a backgrounded app */ }
+                    },60_000L);
                 })
                 .setPositiveButton(tr("Отправить себе","Send to myself"),(d,w)->{
                     Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,line);
@@ -1223,9 +1231,9 @@ public final class MainActivity extends Activity {
     private static String keyFrom(String text) {
         if (text==null) return null;
         String value=text.trim();
-        int at=value.indexOf(KEY_PREFIX);
-        if (at<0) return null;
-        value=value.substring(at+KEY_PREFIX.length()).trim();
+        // Only a message that is the key line itself counts; a key buried in other text is ordinary text.
+        if (!value.startsWith(KEY_PREFIX)) return null;
+        value=value.substring(KEY_PREFIX.length()).trim();
         int end=0;
         while (end<value.length() && !Character.isWhitespace(value.charAt(end))) end++;
         value=value.substring(0,end);
@@ -1348,7 +1356,16 @@ public final class MainActivity extends Activity {
         super.onActivityResult(requestCode,resultCode,data);
         if (requestCode==CAMERA_REQUEST) {
             if (state==null) return;
-            if (resultCode!=RESULT_OK || CaptureProvider.file(this).length()==0) CaptureProvider.clear(this);
+            if (resultCode!=RESULT_OK || CaptureProvider.file(this).length()==0) {
+                // A cancelled retake may already have emptied the earlier photo; never leave a draft pointing at nothing.
+                if (CaptureProvider.file(this).length()==0) {
+                    CaptureProvider.clear(this);
+                    if (CaptureProvider.owns(this,state.pdfUri)) {
+                        state.pdfUri=null;state.pdfName="";state.pdfIsImage=false;state.assistOffer=false;
+                        redraw();
+                    }
+                }
+            }
             // The camera may have pushed Atlas out of memory; then the trips are still loading, so queue the photo.
             else if (state.busy || !state.loaded) state.queuedIncoming=new Incoming(null,CaptureProvider.uri(this),true);
             else setPdf(CaptureProvider.uri(this),true);
@@ -1368,7 +1385,6 @@ public final class MainActivity extends Activity {
     /** Opens the phone's camera app; Atlas itself asks for no camera permission and keeps no copy of the photo. */
     private void takePhoto() {
         if (!canChange()) return;
-        CaptureProvider.clear(this);
         Uri target=CaptureProvider.uri(this);
         Intent intent=new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
         intent.putExtra(MediaStore.EXTRA_OUTPUT,target);
@@ -1389,17 +1405,22 @@ public final class MainActivity extends Activity {
 
     private void enableReminders() {
         Reminders.setEnabled(this,true);
-        int count=Reminders.sync(this,state.trips,ru());
+        int count=syncReminders(state);
         notice(count>0?tr("Напоминания включены. Запланировано: ","Reminders are on. Scheduled: ")+count+".":
                 tr("Напоминания включены. В сохранённых поездках пока нет будущих рейсов, заездов или трансферов с известным временем.",
                         "Reminders are on. Saved trips have no upcoming flights, check-ins or transfers with a known time yet."),false);
     }
 
+    /** Reminders follow the saved trips, so nothing is rescheduled until those have actually been read. */
+    private static int syncReminders(State s) {
+        return s.loaded ? Reminders.sync(s.app, s.trips, "ru".equals(s.language)) : 0;
+    }
+
     private void toggleReminders() {
-        if (state.busy) return;
+        if (state.busy || !state.loaded) return;
         if (Reminders.enabled(this)) {
             Reminders.setEnabled(this,false);
-            Reminders.sync(this,state.trips,ru());
+            syncReminders(state);
             notice(tr("Напоминания выключены.","Reminders are off."),false);
         } else if (Build.VERSION.SDK_INT>=33 && !Reminders.permitted(this)) {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},NOTIFY_REQUEST);
@@ -1675,7 +1696,7 @@ public final class MainActivity extends Activity {
             return;
         }
         state.language=language;
-        Reminders.sync(this,state.trips,ru());
+        syncReminders(state);
         state.notice=tr("Язык интерфейса изменён. Обновите поездку, чтобы получить тексты сервера на русском.",
                 "Interface language changed. Refresh a trip to receive server text in English.");
         state.noticeError=false;redraw();
@@ -1696,6 +1717,8 @@ public final class MainActivity extends Activity {
         key.setSaveEnabled(false);
         if (prefilled!=null) key.setText(prefilled);
         add(fields,key,0,8);
+        if (prefilled!=null) add(fields,text(tr("Этот ключ пришёл из другого приложения. Открывайте его, только если отправили его себе сами: чужой ключ откроет чужую поездку, и всё, что вы в неё добавите, увидит её владелец.",
+                "This key came from another app. Open it only if you sent it to yourself: someone else's key opens their trip, and anything you add to it is visible to them."),13,ERROR),0,8);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Восстановить поездку","Restore trip")).setView(fields)
                 .setNegativeButton(tr("Отмена","Cancel"),null).setPositiveButton(tr("Открыть","Open"),null).create();
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
@@ -1703,6 +1726,7 @@ public final class MainActivity extends Activity {
             String embedded=keyFrom(typed);
             final String session=embedded!=null?embedded:typed;
             if (session.isEmpty()) {key.setError(tr("Введите ключ","Enter an access key"));return;}
+            if (!canChange()) return; // keep the dialog and the typed key until Atlas is free
             String title=label.getText().toString().trim();
             if (title.isEmpty()) title=tr("Восстановленная поездка","Restored trip");
             final String savedTitle=title;

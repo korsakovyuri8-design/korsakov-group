@@ -62,7 +62,7 @@ describe.each(["en", "ru"] as const)("actual multi-flight response rendered in %
     if (transport === "text") fireEvent.change(screen.getByRole("textbox"), { target: { value: fixture.source_text } });
     else {
       const pdf = new File([Uint8Array.from(atob(fixture.source_pdf_base64), (c) => c.charCodeAt(0))], "synthetic-ticket.pdf", { type: "application/pdf" });
-      fireEvent.change(screen.getByLabelText(t("Upload PDF")), { target: { files: [pdf] } });
+      fireEvent.change(screen.getByLabelText(t("Upload a PDF or photo")), { target: { files: [pdf] } });
     }
     fireEvent.click(screen.getByRole("button", { name: t("Add to trip") }));
     await screen.findByText(capture.first.understood[0]!.title);
