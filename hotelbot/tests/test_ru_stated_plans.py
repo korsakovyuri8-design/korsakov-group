@@ -25,7 +25,6 @@ def test_georgia_with_two_cities_is_stated_not_booked():
     assert intake.recognise(raw) == "plan_statement"
 
 
-
 def test_final_punctuation_on_russian_city_detail_is_not_unreadable():
     # Regression from a real Android import: the smoke sample lacked the final dot.
     for ending in (".", "!", "?"):
@@ -62,6 +61,7 @@ def test_russian_plan_with_final_dot_round_trips_through_live_api():
             assert detail["note"] == "Тбилиси и Батуми"
     finally:
         store.close()
+
 
 def test_no_guessed_dates_or_broad_acceptance():
     assert plan.parse(intake.prepare("Завтра поеду в Грузию")) is None
