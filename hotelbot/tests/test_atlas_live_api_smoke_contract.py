@@ -62,6 +62,7 @@ def test_live_smoke_supports_russian_localized_status_without_false_rollback(mon
     output = capsys.readouterr().out
     assert "LIVE_API_SMOKE=PASS" in output
     assert "REVOKED_TOKEN=PASS" in output
+    assert "ISO_PLAN_DATE=PASS" in output
     assert seen == {
         "understood_status": "Указано вами",
         "machine_status": "stated",
