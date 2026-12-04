@@ -354,6 +354,27 @@ public final class TripActions {
         return label + ": " + span;
     }
 
+    /**
+     * The flight a live status makes sense for right now: the one whose departure is nearest to
+     * {@code now} within a day behind and two days ahead, or null. Cancelled bookings and flights
+     * without a usable number are skipped.
+     */
+    public static JSONObject liveFlight(JSONObject trip, long now) {
+        JSONArray items = TripPresentation.array(trip, "items");
+        JSONObject found = null;
+        long nearest = Long.MAX_VALUE;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null || cancelled(item) || text(item, "key").isEmpty()) continue;
+            if (flightStatusQuery(item, false).isEmpty()) continue;
+            long at = instant(item.optJSONObject("detail").optJSONObject("departs"), null);
+            if (at < 0 || at < now - 24 * 3_600_000L || at > now + 48 * 3_600_000L) continue;
+            long distance = Math.abs(at - now);
+            if (distance < nearest) { nearest = distance; found = item; }
+        }
+        return found;
+    }
+
     /** "Tashkent now: 15:20 · 2 h ahead of your phone" for where the next flight lands (or, once every
      *  flight has left, where the last one landed). "" without a known zone or when it matches the phone's. */
     public static String destinationClock(JSONObject trip, long now, TimeZone device, boolean ru) {

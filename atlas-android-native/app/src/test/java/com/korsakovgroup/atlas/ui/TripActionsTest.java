@@ -142,6 +142,19 @@ public final class TripActionsTest {
         assertEquals("", TripActions.liveStatus(null, true));
     }
 
+    @Test public void liveFlightIsOfferedOnlyNearDeparture() throws Exception {
+        JSONObject flight = flight("confirmed");
+        JSONObject trip = trip(flight, hotel());
+        long departs = TripActions.instant(flight.getJSONObject("detail").getJSONObject("departs"), null);
+        assertTrue(departs > 0);
+        assertEquals(flight.getString("key"), TripActions.liveFlight(trip, departs - 47 * 3_600_000L).getString("key"));
+        assertEquals(flight.getString("key"), TripActions.liveFlight(trip, departs + 23 * 3_600_000L).getString("key"));
+        assertNull(TripActions.liveFlight(trip, departs - 49 * 3_600_000L));
+        assertNull(TripActions.liveFlight(trip, departs + 25 * 3_600_000L));
+        assertNull(TripActions.liveFlight(trip(flight("cancelled"), hotel()), departs));
+        assertNull(TripActions.liveFlight(trip(hotel()), departs));
+    }
+
     @Test public void sharedSummaryLeavesOutBookingReferences() throws Exception {
         String text = TripActions.summary("Черногория", trip(flight("confirmed"), hotel()), true);
         assertTrue(text.startsWith("Черногория\nLondon → Kotor\n18–21 Oct 2026\n"));

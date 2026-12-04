@@ -763,6 +763,12 @@ public final class MainActivity extends Activity {
             add(body,text(countdown,17,INK),0,4);
             add(body,text(tr("По сохранённой брони; изменения рейса Atlas не отслеживает.","From the saved booking; Atlas does not track flight changes."),12,MUTED),0,12);
         }
+        final JSONObject live = TripActions.liveFlight(trip, System.currentTimeMillis());
+        if (live != null) {
+            final String liveKey = str(live,"key"), liveQuery = TripActions.flightStatusQuery(live, ru());
+            add(body,button(tr("Статус рейса ","Flight status ")+str(live.optJSONObject("detail"),"flight_number"),false,
+                    ()->checkFlightStatus(liveKey,liveQuery)),0,12);
+        }
         String clock = TripActions.destinationClock(trip, System.currentTimeMillis(), TimeZone.getDefault(), ru());
         if (!clock.isEmpty()) add(body,text(clock,14,MUTED),0,12);
         cacheNote(record);

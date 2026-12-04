@@ -226,3 +226,8 @@ trip deletion. Complete privacy/deployment and feature decisions before wider te
 - The server has the service off by default. When it answers `flight_status_unavailable`, the app opens the previous web search and stops asking until the process ends. Other refusals (outside the two-days-before to day-after window, flight not identified, no single match, service did not answer) are shown with a "Search the web" button.
 - What leaves the phone: only the trip key and the booking's identity. The server sends the flight number and date to the data service; see `docs/atlas/FLIGHT_STATUS.md`.
 - Not verified: the AeroDataBox adapter was written without access to its documentation and has not been run against the live service. Verify with a real key before enabling it for testers.
+
+## Atlas 0.5.1 — flight status one tap from Today (source only)
+
+- Version `0.5.1`, versionCode `15`.
+- Today shows a "Flight status <number>" button when a saved, not cancelled flight departs within the next two days or left less than a day ago (`TripActions.liveFlight`). It runs the same on-tap request as the button in Details; nothing is asked in the background.
