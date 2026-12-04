@@ -7,6 +7,7 @@ on:
     paths:
       - scripts/ops/atlas-production-cutover-gate.py
       - scripts/ops/atlas-publish-native-api-routes.py
+      - scripts/ops/atlas-live-api-smoke.py
       - docs/atlas/RELEASE_PLAN_2026-12-04.md
       - docs/atlas/TESTER_BRIEF_2026-12-04.md
       - .github/workflows/atlas-release-readiness.yml
@@ -50,6 +51,21 @@ jobs:
           m.local_request=lambda path: ('200','text/html',0)
           with contextlib.redirect_stdout(io.StringIO()): assert not m.live_route_check(1)
           print('NGINX_NATIVE_ROUTE_SAFETY=PASS')
+          PY
+      - name: Validate post-cutover synthetic live API smoke (offline only)
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/ops/atlas-live-api-smoke.py
+          python scripts/ops/atlas-live-api-smoke.py --self-test
+          python - <<'PY'
+          from pathlib import Path
+          s=Path('scripts/ops/atlas-live-api-smoke.py').read_text()
+          assert 'NoRedirect' in s
+          assert 'SYNTHETIC_TRIP_RESET=PASS' in s
+          assert 'REVOKED_TOKEN=PASS' in s
+          assert 'PDF_ROUTE=PASS' in s
+          assert 'Authorization' in s and '/demo/trip' in s
+          print('LIVE_SMOKE_GUARDS=PASS')
           PY
       - name: Guard against accidental production mutations
         run: |
