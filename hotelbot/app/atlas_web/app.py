@@ -427,7 +427,7 @@ def create_app(*, store: SessionStore | None = None, clock: Callable[[], float] 
         except ValueError:
             return JSONResponse(
                 status_code=400,
-                content={"message": "Tell Atlas when you are going."},
+                content={"code": "plan_date_invalid", "message": "Choose a valid calendar date."},
             )
 
 

@@ -48,6 +48,7 @@ _TEXT = {
     "Choose event venue, stay, or both.": "Выберите место события, проживание или оба варианта.",
     "That stated plan is no longer available.": "Этот план больше недоступен.",
     "Tell Atlas when you are going.": "Укажите, когда вы отправляетесь в поездку.",
+    "Choose a valid calendar date.": "Выберите корректную дату поездки.",
     "Choose whether you need an overnight stay.": "Укажите, нужен ли вам ночлег.",
     "Tell Atlas where you will be coming from.": "Укажите, откуда вы отправляетесь.",
     "Choose a valid arrival time.": "Укажите корректное время прибытия.",

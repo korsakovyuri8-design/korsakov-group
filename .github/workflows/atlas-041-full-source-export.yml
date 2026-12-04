@@ -1,0 +1,45 @@
+name: Atlas 0.4.1 full source export (immutable release snapshot)
+
+on:
+  push:
+    branches:
+      - atlas/fix-ru-plan-trailing-punctuation-2026-12-04
+    paths:
+      - .github/workflows/atlas-041-full-source-export.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    name: Export exact Atlas 0.4.1 deployed source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exactly the successful 0.4.1 release source
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: 1d5d776b8c28cbbc22518de8d14535263f2221ae
+          persist-credentials: false
+      - name: Verify exact release commit and create source snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          REF=1d5d776b8c28cbbc22518de8d14535263f2221ae
+          test "$(git rev-parse HEAD)" = "$REF"
+          git archive --format=zip --output=Korsakov_Atlas_0.4.1_FULL_SOURCE.zip HEAD
+          unzip -t Korsakov_Atlas_0.4.1_FULL_SOURCE.zip >/dev/null
+          test "$(unzip -Z1 Korsakov_Atlas_0.4.1_FULL_SOURCE.zip | grep -c '^atlas-android-native/app/src/main/java/')" -ge 1
+          printf 'Repository: korsakovyuri8-design/korsakov-group\nCommit: %s\nRelease: Atlas 0.4.1 / Android versionCode 8\n' "$REF" > ATLAS_0.4.1_SOURCE_PROVENANCE.txt
+          sha256sum Korsakov_Atlas_0.4.1_FULL_SOURCE.zip > SOURCE_SHA256SUMS.txt
+      - name: Upload complete source snapshot (no runtime keys)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: atlas-041-complete-source
+          path: |
+            Korsakov_Atlas_0.4.1_FULL_SOURCE.zip
+            ATLAS_0.4.1_SOURCE_PROVENANCE.txt
+            SOURCE_SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14

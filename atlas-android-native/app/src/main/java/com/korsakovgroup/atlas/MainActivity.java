@@ -2,6 +2,7 @@ package com.korsakovgroup.atlas;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DatePickerDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -54,6 +55,7 @@ import java.io.InputStream;
 import java.lang.ref.WeakReference;
 import java.text.DateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -297,6 +299,10 @@ public final class MainActivity extends Activity {
         if ("document_permission_expired".equals(error.getMessage()) || "document_unavailable".equals(error.getMessage())) return tr(s, "Доступ к файлу потерян. Выберите PDF ещё раз.", "Access to this file was lost. Select the PDF again.");
         if (error instanceof AtlasApi.ApiException) {
             AtlasApi.ApiException e = (AtlasApi.ApiException) error;
+            if ("plan_date_invalid".equals(e.code)) {
+                return tr(s, "Не удалось сохранить дату. Выберите корректный день в календаре.",
+                        "The date could not be saved. Choose a valid day in the calendar.");
+            }
             if (e.status == 401 || e.status == 403 || e.status == 404 || e.status == 410) {
                 return tr(s, "Сервер не подтвердил доступ к поездке. Сохранённая копия оставлена на телефоне. Проверьте ключ доступа или повторите попытку позже.",
                         "The server could not confirm access to this trip. Your saved copy remains on this phone. Check the access key or try again later.");
@@ -640,9 +646,8 @@ public final class MainActivity extends Activity {
     private void cacheNote(TripRecord record) {
         String saved=DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT,
                 ru() ? new Locale("ru") : Locale.ENGLISH).format(new Date(record.updatedAt));
-        paragraph(tr("Сохранено на телефоне: ", "Saved on this phone: ")+saved+". "+
-                tr("Данные могут измениться; обновите их при подключении.", "Details may change; refresh when connected."));
-        add(body,button(tr("Обновить поездку", "Refresh trip"),false,this::refreshTrip),0,8);
+        paragraph(tr("Сохранено на устройстве · ", "Saved on device · ")+saved);
+        add(body,button(tr("Обновить", "Refresh"),false,this::refreshTrip),0,8);
     }
 
     private void renderAttention(JSONObject trip) {
@@ -673,10 +678,11 @@ public final class MainActivity extends Activity {
         }
         heading(record.label);
         cacheNote(record);
-        add(body,button(tr("Посмотреть маршрут", "Route overview"),false,() -> openExplore(true)),4,6);
-        add(body,button(tr("Свободное время", "Free time"),false,() -> openExplore(false)),0,12);
+        // Route and free time already live under the Explore tab; avoid duplicate actions.
         List<TripPresentation.Booking> bookings=TripPresentation.bookings(record.trip,ru());
-        section(tr("Бронирования и планы", "Bookings and plans"));
+        section(arr(record.trip,"bookings").length()==0
+                ? tr("План поездки", "Trip plan")
+                : tr("Бронирования и планы", "Bookings and plans"));
         if (bookings.isEmpty()) paragraph(tr("В этой поездке пока нет бронирований.", "No bookings in this trip yet."));
         for (TripPresentation.Booking booking:bookings) {
             LinearLayout c=card();
@@ -827,8 +833,11 @@ public final class MainActivity extends Activity {
         JSONObject detail=item.optJSONObject("detail");
         JSONObject planning=detail==null?null:detail.optJSONObject("planning");
         JSONArray needs=planning==null?null:planning.optJSONArray("needs");
+        if(detail==null)return;
+        boolean hasDate=!str(detail,"date_text").isEmpty();
+        add(box,button(hasDate ? tr("Изменить дату", "Change date")
+                : tr("Выбрать дату", "Choose date"),false,()->pickPlanDate(key)),8,4);
         if(needs==null||needs.length()==0)return;
-        add(box,text(tr("Планирование — не бронирование", "Planning — not a booking"),12,MUTED),12,7);
         java.util.HashSet<String> seen=new java.util.HashSet<>();
         for(int i=0;i<needs.length();i++){
             JSONObject need=needs.optJSONObject(i);
@@ -836,7 +845,8 @@ public final class MainActivity extends Activity {
             if(code.isEmpty()||!seen.add(code))continue;
             switch(code) {
                 case "date_unknown":
-                    add(box,button(tr("Уточнить дату", "Set date"),false,()->planInput(key,PlanAction.DATE)),4,0);break;
+                    // Date selection is always available above, including later edits.
+                    break;
                 case "place_role_unknown":
                     add(box,button(tr("Это место события или ночлега?", "Event or place to stay?"),false,()->planRole(key)),4,0);break;
                 case "overnight_stay_unknown":
@@ -895,12 +905,40 @@ public final class MainActivity extends Activity {
                 .setNegativeButton(tr("Отмена","Cancel"),null).show();
     }
 
+    /** A calendar replaces error-prone YYYY-MM-DD text entry. */
+    private void pickPlanDate(String key) {
+        if(!canChange())return;
+        Calendar selected=Calendar.getInstance();
+        TripRecord record=current();
+        JSONObject item=record==null?null:statedPlan(record,key);
+        JSONObject detail=item==null?null:item.optJSONObject("detail");
+        JSONObject resolved=detail==null?null:detail.optJSONObject("resolved_date");
+        String existing=str(resolved,"start_date");
+        if(existing.matches("\\d{4}-\\d{2}-\\d{2}")) {
+            try {
+                selected.setLenient(false);
+                selected.set(Integer.parseInt(existing.substring(0,4)),
+                        Integer.parseInt(existing.substring(5,7))-1,
+                        Integer.parseInt(existing.substring(8,10)));
+                selected.getTimeInMillis();
+            } catch(IllegalArgumentException invalid) {
+                selected=Calendar.getInstance();
+            }
+        }
+        DatePickerDialog dialog=new DatePickerDialog(this,(picker,year,month,day)->{
+            String iso=String.format(Locale.ROOT,"%04d-%02d-%02d",year,month+1,day);
+            updatePlan(key,PlanAction.DATE,iso);
+        },selected.get(Calendar.YEAR),selected.get(Calendar.MONTH),selected.get(Calendar.DAY_OF_MONTH));
+        dialog.setTitle(tr("Дата поездки","Trip date"));
+        dialog.show();
+    }
+
     private void planInput(String key, PlanAction action) {
         if(!canChange())return;
-        String title=action==PlanAction.DATE?tr("Дата поездки","Trip date"):
-                action==PlanAction.ORIGIN?tr("Откуда вы отправляетесь?","Where are you coming from?"):
+        if(action!=PlanAction.ORIGIN && action!=PlanAction.ARRIVAL_TIME)return;
+        String title=action==PlanAction.ORIGIN?tr("Откуда вы отправляетесь?","Where are you coming from?"):
                 tr("Время, к которому нужно прибыть","Arrival deadline");
-        String hint=action==PlanAction.DATE?"2026-12-15":action==PlanAction.ORIGIN?tr("Город или адрес","City or address"):"18:30";
+        String hint=action==PlanAction.ORIGIN?tr("Город или адрес","City or address"):"18:30";
         EditText entry=field(hint,false);
         entry.setFilters(new InputFilter[]{new InputFilter.LengthFilter(120)});
         LinearLayout wrap=vertical();wrap.setPadding(dp(20),dp(10),dp(20),0);add(wrap,entry,8,8);
@@ -908,7 +946,6 @@ public final class MainActivity extends Activity {
                 .setPositiveButton(tr("Сохранить","Save"),(d,w)->{
                     String v=entry.getText().toString().trim();
                     boolean valid=!v.isEmpty()&&v.length()<=120;
-                    if(action==PlanAction.DATE)valid=valid && v.matches("\\d{4}-\\d{2}-\\d{2}");
                     if(action==PlanAction.ARRIVAL_TIME)valid=valid && v.matches("(?:[01]\\d|2[0-3]):[0-5]\\d");
                     if(!valid)notice(tr("Проверьте формат: ","Check the format: ")+hint,true);
                     else updatePlan(key,action,v);

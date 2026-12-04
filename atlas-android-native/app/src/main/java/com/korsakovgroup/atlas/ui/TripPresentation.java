@@ -154,6 +154,8 @@ public final class TripPresentation {
             if (!"plan".equals(text(item, "kind"))) continue;
             JSONObject d = item.optJSONObject("detail");
             String event = text(d, "event");
+            String placeName = text(d, "place");
+            String explicitDate = text(d, "date_text");
             List<Row> facts = new ArrayList<>();
             row(facts, ru, "Событие", "Event", event);
             row(facts, ru, "Откуда", "From", text(d, "origin_text"));
@@ -163,9 +165,9 @@ public final class TripPresentation {
             row(facts, ru, "Продолжительность", "Duration", text(d, "duration_text"));
             row(facts, ru, "Заметка", "Note", text(d, "note"));
             result.add(new Booking(text(item, "key"), "plan",
-                    event.isEmpty() ? tr(ru, "Ваш план", "Your plan") : event,
-                    join(" · ", text(d, "date_text"), text(d, "timing_text")),
-                    tr(ru, "План без подтверждения брони", "Plan without a confirmed booking"), true, facts));
+                    !event.isEmpty() ? event : (placeName.isEmpty() ? tr(ru, "Ваш план", "Your plan") : placeName),
+                    explicitDate.isEmpty() ? text(d, "timing_text") : explicitDate,
+                    tr(ru, "Пока только план", "Not booked yet"), true, facts));
         }
         return result;
     }

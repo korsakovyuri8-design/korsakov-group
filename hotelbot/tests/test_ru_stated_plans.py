@@ -25,6 +25,90 @@ def test_georgia_with_two_cities_is_stated_not_booked():
     assert intake.recognise(raw) == "plan_statement"
 
 
+def test_final_punctuation_on_russian_city_detail_is_not_unreadable():
+    # Regression from a real Android import: the smoke sample lacked the final dot.
+    for ending in (".", "!", "?"):
+        raw = intake.prepare(PHRASE + ending)
+        parsed = plan.parse(raw)
+        assert parsed is not None and parsed.kind == "plan"
+        facts = {field: value for field, value, _ in parsed.observations}
+        assert facts["place"] == "Грузия"
+        assert facts["timing_text"] == "через неделю"
+        assert facts["note"] == "Тбилиси и Батуми"
+        assert intake.recognise(raw) == "plan_statement"
+
+
+def test_russian_plan_with_final_dot_round_trips_through_live_api():
+    store = SessionStore(ttl_seconds=3600)
+    try:
+        with TestClient(create_app(store=store)) as client:
+            response = client.post(
+                "/demo/import",
+                headers={"X-Atlas-Language": "ru"},
+                json={"text": PHRASE + ".", "client_timezone": "Asia/Tashkent"},
+            )
+            assert response.status_code == 200
+            body = response.json()
+            assert body["understood"]["outcome"] == "new"
+            assert body["understood"]["kind"] == "plan"
+            assert body["trip"]["bookings"] == []
+            plans = [i for i in body["trip"]["items"] if i["kind"] == "plan"]
+            assert len(plans) == 1
+            assert plans[0]["status"] == "stated"
+            detail = plans[0]["detail"]
+            assert detail["place"] == "Грузия"
+            assert detail["timing_text"] == "через неделю"
+            assert detail["note"] == "Тбилиси и Батуми"
+    finally:
+        store.close()
+
+
+
+def test_native_iso_date_updates_existing_russian_plan_without_creating_booking():
+    store = SessionStore(ttl_seconds=3600)
+    try:
+        with TestClient(create_app(
+            store=store,
+            utcnow=lambda: datetime(2026, 12, 4, 3, 0, tzinfo=timezone.utc),
+        )) as client:
+            header = {"X-Atlas-Language": "ru"}
+            created = client.post("/demo/import", headers=header, json={"text": PHRASE + "."})
+            assert created.status_code == 200
+            body = created.json()
+            assert body["understood"]["outcome"] == "new"
+            token = body["session"]
+            key = next(x["key"] for x in body["trip"]["items"] if x["kind"] == "plan")
+
+            saved = client.post("/demo/plan/date", headers=header, json={
+                "session": token, "plan_key": key, "value": "2026-12-15",
+            })
+            assert saved.status_code == 200
+            result = saved.json()
+            assert result["session"] == token
+            assert result["trip"]["bookings"] == []
+            plans = [x for x in result["trip"]["items"] if x["kind"] == "plan"]
+            assert len(plans) == 1 and plans[0]["key"] == key
+            assert plans[0]["detail"]["date_text"] == "15 December 2026"
+            assert plans[0]["detail"]["resolved_date"]["start_date"] == "2026-12-15"
+            assert "date_unknown" not in {
+                x["code"] for x in plans[0]["detail"]["planning"]["needs"]
+            }
+
+            invalid = client.post("/demo/plan/date", headers=header, json={
+                "session": token, "plan_key": key, "value": "2026-02-30",
+            })
+            assert invalid.status_code == 400
+            assert invalid.json()["code"] == "plan_date_invalid"
+            again = client.get("/demo/trip", headers={
+                **header, "Authorization": "Bearer " + token,
+            })
+            assert again.status_code == 200
+            unchanged = next(x for x in again.json()["trip"]["items"] if x["kind"] == "plan")
+            assert unchanged["detail"]["date_text"] == "15 December 2026"
+    finally:
+        store.close()
+
+
 def test_no_guessed_dates_or_broad_acceptance():
     assert plan.parse(intake.prepare("Завтра поеду в Грузию")) is None
     assert intake.recognise(intake.prepare("Счёт за услуги в Грузии 50 EUR")) is None

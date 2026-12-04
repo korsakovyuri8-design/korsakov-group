@@ -13,7 +13,7 @@ import urllib.parse
 import urllib.request
 
 ORIGIN = "https://atlas.korsakovgroup.com"
-PLAN = "Поеду в Грузию через неделю. Конкретно в Тбилиси и Батуми"
+PLAN = "Поеду в Грузию через неделю. Конкретно в Тбилиси и Батуми."
 MAX = 2_000_000
 
 
@@ -93,6 +93,22 @@ def smoke():
                "plan_fields_missing")
         print("RUSSIAN_PLAN=PASS")
         print("NO_FAKE_BOOKINGS=PASS")
+
+        # Exercise the 0.4.0 native client's ISO date payload before deployment.
+        plan_key = plans[0].get("key")
+        ensure(isinstance(plan_key, str) and plan_key, "synthetic_plan_key_missing")
+        status, dated = request("/demo/plan/date", "POST",
+                                {"session": token, "plan_key": plan_key, "value": "2026-12-15"},
+                                token=token)
+        ensure(status == 200, "iso_date_http_failed")
+        dated_plans = [p for p in dated.get("trip", {}).get("items", []) if p.get("kind") == "plan"]
+        ensure(len(dated_plans) == 1
+               and dated_plans[0].get("key") == plan_key
+               and dated_plans[0].get("detail", {}).get("date_text") == "15 December 2026"
+               and dated_plans[0].get("detail", {}).get("resolved_date", {}).get("start_date") == "2026-12-15"
+               and dated.get("trip", {}).get("bookings") == [],
+               "iso_date_fields_missing")
+        print("ISO_PLAN_DATE=PASS")
 
         status, retrieved = request("/demo/trip", "GET", token=token)
         ensure(status == 200 and retrieved.get("session") == token, "bearer_trip_route_failed")

@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime
+import re
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -318,6 +319,16 @@ def set_date_text(
             )
 
         evidence = "This weekend"
+
+    elif re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
+        # The native Android 0.4.0 date field sends an ISO date.  Normalize
+        # it to the existing explicit-year date grammar without losing evidence.
+        try:
+            selected = date.fromisoformat(raw)
+        except ValueError:
+            raise ValueError("invalid plan date") from None
+        normalized = f"{selected.day} {months[selected.month]} {selected.year}"
+        evidence = raw
 
     else:
         if date_resolver.resolve_date_range(

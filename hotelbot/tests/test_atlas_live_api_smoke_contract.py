@@ -24,6 +24,7 @@ def test_live_smoke_supports_russian_localized_status_without_false_rollback(mon
     assert spec is not None and spec.loader is not None
     smoke = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(smoke)
+    assert smoke.PLAN.endswith(".")  # Real Android report included sentence-final punctuation.
 
     store = SessionStore(ttl_seconds=3600)
     seen = {"understood_status": None, "machine_status": None, "cleanup_calls": 0}
@@ -61,6 +62,7 @@ def test_live_smoke_supports_russian_localized_status_without_false_rollback(mon
     output = capsys.readouterr().out
     assert "LIVE_API_SMOKE=PASS" in output
     assert "REVOKED_TOKEN=PASS" in output
+    assert "ISO_PLAN_DATE=PASS" in output
     assert seen == {
         "understood_status": "Указано вами",
         "machine_status": "stated",
