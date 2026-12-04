@@ -173,6 +173,11 @@ def _card(card: dict[str, Any]) -> None:
             card[key] = _text(card[key])
     _title(card)
     # A plan's title/date text may be written by the traveller; preserve it.
+    # ...but the two placeholders Atlas itself supplies for a plan are ordinary interface text.
+    if card.get("kind") == "plan":
+        for key, placeholder in (("title", "Stated plan"), ("when", "Dates not set")):
+            if card.get(key) == placeholder:
+                card[key] = _TEXT[placeholder]
     if card.get("kind") != "plan" and isinstance(card.get("when"), str):
         card["when"] = _date(card["when"])
     for index, change in enumerate(card.get("changes", [])):

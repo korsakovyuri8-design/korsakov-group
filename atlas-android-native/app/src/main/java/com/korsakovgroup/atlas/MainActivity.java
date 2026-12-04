@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -22,6 +24,9 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PersistableBundle;
+import android.provider.CalendarContract;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.text.Editable;
 import android.text.InputFilter;
@@ -46,6 +51,8 @@ import com.korsakovgroup.atlas.data.AtlasApi.PlanAction;
 import com.korsakovgroup.atlas.data.TripRecord;
 import com.korsakovgroup.atlas.data.TripStore;
 import com.korsakovgroup.atlas.ui.AtlasIcon;
+import com.korsakovgroup.atlas.data.WireRules;
+import com.korsakovgroup.atlas.ui.TripActions;
 import com.korsakovgroup.atlas.ui.TripExplore;
 import com.korsakovgroup.atlas.ui.JourneySketchView;
 import com.korsakovgroup.atlas.ui.TripPresentation;
@@ -77,6 +84,9 @@ public final class MainActivity extends Activity {
     private static final int SELECTED = Color.rgb(235, 233, 221);
     private static final int ERROR = Color.rgb(145, 52, 42);
     private static final int PDF_REQUEST = 401;
+    private static final int CAMERA_REQUEST = 402;
+    private static final int NOTIFY_REQUEST = 403;
+    private static final String KEY_PREFIX = "ATLAS-KEY:";
     private static final int MAX_PDF = 5 * 1024 * 1024;
     private static final int MAX_IMAGE = 8 * 1024 * 1024;
     private static final int MAX_IMAGE_SIDE = 3200;
@@ -194,7 +204,11 @@ public final class MainActivity extends Activity {
         if (!state.loaded && !state.busy) loadTrips();
         // Queue a first-launch share while the encrypted trip list is loading.
         // Starting PDF metadata work before this load would leave loaded=false.
-        if (savedInstanceState == null) readIncoming(getIntent());
+        if (savedInstanceState == null) {
+            // A fresh start has no draft, so a ticket photo left in the cache belongs to nothing.
+            if (state.pdfUri == null && state.queuedIncoming == null) CaptureProvider.clear(this);
+            readIncoming(getIntent());
+        }
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -274,6 +288,8 @@ public final class MainActivity extends Activity {
                     s.busy = false;
                     s.progress = "";
                     success.accept(s, value);
+                    if (s.pdfUri == null && s.queuedIncoming == null) CaptureProvider.clear(s.app);
+                    Reminders.sync(s.app, s.trips, "ru".equals(s.language));
                     notifyOwner(s);
                 });
             } catch (Exception error) {
@@ -720,7 +736,9 @@ public final class MainActivity extends Activity {
             if (booking.plan && !booking.key.isEmpty()) addPlanActions(c, record, booking.key);
             add(body,c,0,14);
         }
-        add(body,button(tr("Добавить бронирование", "Add a booking"),true,() -> showTab(IMPORT)),8,20);
+        add(body,button(tr("Добавить бронирование", "Add a booking"),true,() -> showTab(IMPORT)),8,10);
+        if (!bookings.isEmpty()) add(body,button(tr("Поделиться поездкой", "Share trip"),false,() -> shareTrip(record)),0,6);
+        if (!bookings.isEmpty()) paragraph(tr("Отправляется короткий текст: названия и даты, без номеров брони и имён.","Sends a short text: titles and dates, without booking references or names."));
         JSONArray days=arr(record.trip,"days");
         if (days.length()>0) section(tr("План по дням", "Day by day"));
         for (int i=0;i<days.length();i++) {
@@ -1011,9 +1029,153 @@ public final class MainActivity extends Activity {
             value.setTextIsSelectable(true);
             add(content,value,0,6);
         }
+        TripRecord record=current();
+        JSONObject item=record==null?null:TripActions.item(record.trip,booking.key);
+        final AlertDialog[] shown=new AlertDialog[1];
+        int actions=0;
+        final String place=TripActions.mapQuery(item,booking.title);
+        if (!place.isEmpty()) {
+            add(content,button(tr("Открыть на карте","Open on the map"),false,()->{shown[0].dismiss();openMap(place);}),14,8);
+            add(content,button(tr("Проложить маршрут сюда","Directions to here"),false,()->{shown[0].dismiss();
+                openExternal("https://www.google.com/maps/dir/?api=1&destination="+Uri.encode(place));}),0,8);
+            actions++;
+        }
+        final String status=TripActions.flightStatusQuery(item,ru());
+        if (!status.isEmpty()) {
+            add(content,button(tr("Проверить статус рейса","Check flight status"),false,()->{shown[0].dismiss();
+                openExternal("https://www.google.com/search?q="+Uri.encode(status));}),actions==0?14:0,8);
+            actions++;
+        }
+        final TripActions.Event event=TripActions.event(item,booking.title,TimeZone.getDefault());
+        if (event!=null) {
+            add(content,button(tr("Добавить в календарь","Add to calendar"),false,()->{shown[0].dismiss();addToCalendar(event);}),actions==0?14:0,8);
+            actions++;
+        }
+        if (actions>0) add(content,text(tr("Эти действия открывают карты, браузер или календарь на телефоне. Туда передаётся только адрес, номер рейса или время этой записи. Статус рейса показывает поисковая система, а не Atlas.",
+                "These actions open the maps, browser or calendar app on this phone. Only this entry's address, flight number or time is passed on. Flight status is shown by the search engine, not by Atlas."),12,MUTED),4,0);
         ScrollView scroller=new ScrollView(this); scroller.addView(content);
-        new AlertDialog.Builder(this).setTitle(booking.title).setView(scroller)
+        shown[0]=new AlertDialog.Builder(this).setTitle(booking.title).setView(scroller)
                 .setPositiveButton(tr("Закрыть", "Close"),null).show();
+    }
+
+    /** A plan the traveller types in. It travels the same import path as text and stays "stated by you". */
+    private void addManually() {
+        if (!canChange()) return;
+        final boolean[] stay={false};
+        final int[] date={0,0,0}; // day, month 1–12, year; zeros mean no date chosen
+        LinearLayout fields=vertical(); fields.setPadding(dp(24),dp(8),dp(24),0);
+        LinearLayout kinds=horizontal();
+        final Button[] choice=new Button[2];
+        final Runnable[] paint=new Runnable[1];
+        choice[0]=button(tr("Поездка","Trip"),true,()->{stay[0]=false;paint[0].run();});
+        choice[1]=button(tr("Проживание","Stay"),false,()->{stay[0]=true;paint[0].run();});
+        kinds.addView(choice[0],new LinearLayout.LayoutParams(0,dp(48),1));
+        LinearLayout.LayoutParams kp=new LinearLayout.LayoutParams(0,dp(48),1);kp.setMarginStart(dp(8));
+        kinds.addView(choice[1],kp);
+        add(fields,kinds,0,12);
+        final EditText place=field(tr("Куда: город, страна","Where: city or country"),false);
+        place.setFilters(new InputFilter[]{new InputFilter.LengthFilter(80)});
+        add(fields,place,0,12);
+        paint[0]=()->{
+            paint(choice[0],!stay[0]);paint(choice[1],stay[0]);
+            place.setHint(stay[0]?tr("Где: отель или адрес","Where: hotel or address"):tr("Куда: город, страна","Where: city or country"));
+        };
+        final Button when=button(tr("Выбрать дату (необязательно)","Pick a date (optional)"),false,null);
+        when.setOnClickListener(v->{
+            Calendar now=Calendar.getInstance();
+            DatePickerDialog picker=new DatePickerDialog(this,(view,y,m,d)->{
+                date[0]=d;date[1]=m+1;date[2]=y;
+                Calendar chosen=Calendar.getInstance();chosen.set(y,m,d);
+                when.setText(DateFormat.getDateInstance(DateFormat.LONG,ru()?new Locale("ru"):Locale.ENGLISH).format(chosen.getTime()));
+            },date[2]>0?date[2]:now.get(Calendar.YEAR),date[1]>0?date[1]-1:now.get(Calendar.MONTH),date[0]>0?date[0]:now.get(Calendar.DAY_OF_MONTH));
+            picker.show();
+        });
+        add(fields,when,0,8);
+        add(fields,text(tr("Запись уйдёт на сервер Atlas как ваш план. Бронь у поставщика не создаётся.","The entry is sent to Atlas as your own plan. No booking is made with any provider."),13,MUTED),4,0);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Добавить вручную","Add manually")).setView(fields)
+                .setNegativeButton(tr("Отмена","Cancel"),null).setPositiveButton(tr("Добавить","Add"),null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String sentence=TripActions.planSentence(place.getText().toString(),stay[0],date[0],date[1],date[2]);
+            if (sentence.isEmpty()) {place.setError(tr("Напишите место","Enter a place"));return;}
+            if (!canChange()) {dialog.dismiss();return;}
+            dialog.dismiss();
+            TripRecord target=current();
+            final String session=target==null?null:target.session;
+            String label=target==null?state.newTripLabel.trim():target.label;
+            if (label.isEmpty()) label=TripActions.cleanPlace(place.getText().toString());
+            final String savedLabel=label;
+            final AtlasApi api=api();final TripStore store=state.store;
+            state.lastImportDocument=false;state.uncertainSession=session;
+            work(tr("Сохраняем план…","Saving your plan…"),true,()->saveResponse(store,savedLabel,api.importText(session,sentence,false)),(s,saved)->{
+                applySaved(s,saved);s.newTripLabel="";s.tab=TRIP;
+                s.notice=tr(s,"План добавлен. Он помечен как указанный вами; дату и детали можно уточнить в карточке.","Plan added. It is marked as stated by you; refine the date and details on its card.");
+            });
+        }));
+        dialog.show();
+    }
+
+    private void openMap(String query) {
+        if (query==null || query.trim().isEmpty()) return;
+        try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("geo:0,0?q="+Uri.encode(query.trim())))); }
+        catch (ActivityNotFoundException error) { openExternal("https://www.google.com/maps/search/?api=1&query="+Uri.encode(query.trim())); }
+    }
+
+    private void addToCalendar(TripActions.Event event) {
+        Intent intent=new Intent(Intent.ACTION_INSERT,CalendarContract.Events.CONTENT_URI)
+                .putExtra(CalendarContract.Events.TITLE,event.title)
+                .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME,event.begin)
+                .putExtra(CalendarContract.EXTRA_EVENT_END_TIME,event.end)
+                .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY,event.allDay);
+        if (!event.location.isEmpty()) intent.putExtra(CalendarContract.Events.EVENT_LOCATION,event.location);
+        try { startActivity(intent); }
+        catch (ActivityNotFoundException error) {notice(tr("На телефоне нет приложения календаря.","No calendar app is installed."),true);}
+    }
+
+    private void shareTrip(TripRecord record) {
+        if (state.busy || record==null) return;
+        Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT,TripActions.summary(record.label,record.trip,ru()));
+        try { startActivity(Intent.createChooser(send,tr("Поделиться поездкой","Share trip"))); }
+        catch (ActivityNotFoundException error) {notice(tr("Нет приложения, которому можно передать текст.","No app can receive the text."),true);}
+    }
+
+    /** The access key opens the same trip on another phone. It is shown only on request and never logged. */
+    private void transferTrip() {
+        TripRecord record=current();
+        if (record==null || state.busy) return;
+        final String line=KEY_PREFIX+record.session;
+        new AlertDialog.Builder(this).setTitle(tr("Открыть на другом телефоне","Open on another phone"))
+                .setMessage(tr("Отправьте ключ себе (например, в «Избранное» мессенджера). На втором телефоне: «Поделиться» → Atlas, либо Настройки → «Восстановить по ключу доступа».\n\nОба телефона увидят одну и ту же поездку; изменения появляются после «Обновить». Ключ даёт полный доступ к поездке, включая удаление, — не пересылайте его посторонним.",
+                        "Send the key to yourself (for example to your saved messages). On the second phone: Share → Atlas, or Settings → Restore with an access key.\n\nBoth phones see the same trip; changes appear after Refresh. The key gives full access to the trip, including deleting it — do not send it to anyone else."))
+                .setNegativeButton(tr("Закрыть","Close"),null)
+                .setNeutralButton(tr("Скопировать","Copy"),(d,w)->{
+                    ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                    if (clipboard==null) return;
+                    ClipData clip=ClipData.newPlainText("Atlas",line);
+                    PersistableBundle extras=new PersistableBundle();
+                    extras.putBoolean("android.content.extra.IS_SENSITIVE",true); // keeps the key out of the clipboard preview
+                    clip.getDescription().setExtras(extras);
+                    clipboard.setPrimaryClip(clip);
+                    if (Build.VERSION.SDK_INT<33) Toast.makeText(this,tr("Ключ скопирован","Key copied"),Toast.LENGTH_SHORT).show();
+                })
+                .setPositiveButton(tr("Отправить себе","Send to myself"),(d,w)->{
+                    Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,line);
+                    try { startActivity(Intent.createChooser(send,tr("Ключ поездки","Trip key"))); }
+                    catch (ActivityNotFoundException error) {notice(tr("Нет приложения, которому можно передать текст.","No app can receive the text."),true);}
+                }).show();
+    }
+
+    /** The key inside a shared or pasted "ATLAS-KEY:…" line, or null. */
+    private static String keyFrom(String text) {
+        if (text==null) return null;
+        String value=text.trim();
+        int at=value.indexOf(KEY_PREFIX);
+        if (at<0) return null;
+        value=value.substring(at+KEY_PREFIX.length()).trim();
+        int end=0;
+        while (end<value.length() && !Character.isWhitespace(value.charAt(end))) end++;
+        value=value.substring(0,end);
+        return WireRules.validToken(value)?value:null;
     }
 
     /** A ready-made fictional trip, so a first-time user sees what Atlas does before sharing anything. */
@@ -1088,9 +1250,21 @@ public final class MainActivity extends Activity {
             add(pdf,text(state.pdfName.isEmpty()?tr("Файл выбран", "File selected"):state.pdfName,15,INK),0,10);
             add(pdf,button(state.pdfIsImage?tr("Импортировать фото", "Import photo"):tr("Импортировать PDF", "Import PDF"),true,() -> confirmImport(true,false)),0,8);
         }
-        add(pdf,button(tr("Выбрать PDF или фото", "Choose a PDF or photo"),false,this::choosePdf),0,0);
+        add(pdf,button(tr("Выбрать PDF или фото", "Choose a PDF or photo"),false,this::choosePdf),0,8);
+        add(pdf,button(tr("Сфотографировать билет", "Take a photo of a ticket"),false,this::takePhoto),0,0);
         add(body,pdf,0,18);
         if (state.pdfUri!=null && state.assistOffer && state.assistForDocument) addAssistOffer(true);
+        LinearLayout manual=card();
+        add(manual,serif(tr("Нет документа?", "No document?"),23),0,8);
+        add(manual,text(tr("Запишите поездку или проживание сами. Atlas сохранит это как ваш план — «указано вами», а не как подтверждённую бронь.",
+                "Write down a trip or a stay yourself. Atlas keeps it as your own plan — “stated by you”, not a confirmed booking."),14,MUTED),0,12);
+        add(manual,button(tr("Добавить вручную", "Add manually"),false,this::addManually),0,0);
+        add(body,manual,0,18);
+        LinearLayout mail=card();
+        add(mail,serif(tr("Письмо из почты", "From your mailbox"),23),0,8);
+        add(mail,text(tr("Откройте письмо с билетом в Gmail или другой почте, нажмите «Поделиться» (или выделите текст → «Поделиться») и выберите Atlas. PDF-вложение: откройте его и тоже нажмите «Поделиться». Atlas сам почту не читает.",
+                "Open the ticket email in Gmail or another mail app, tap Share (or select the text → Share) and choose Atlas. For a PDF attachment, open it and tap Share as well. Atlas never reads your mailbox itself."),14,MUTED),0,0);
+        add(body,mail,0,18);
         paragraph(tr("Выбранный текст, PDF или фото отправляется на сервер Atlas только после вашего подтверждения. Фото перед отправкой уменьшается и сохраняется заново без геометок и других метаданных. Само приложение не читает почту и другие файлы.",
                 "The selected text, PDF or photo is sent to Atlas only after you confirm. A photo is downscaled and re-encoded first, without location tags or other metadata. This app does not read your mailbox or other files."));
     }
@@ -1118,6 +1292,14 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
         super.onActivityResult(requestCode,resultCode,data);
+        if (requestCode==CAMERA_REQUEST) {
+            if (state==null) return;
+            if (resultCode!=RESULT_OK || CaptureProvider.file(this).length()==0) CaptureProvider.clear(this);
+            // The camera may have pushed Atlas out of memory; then the trips are still loading, so queue the photo.
+            else if (state.busy || !state.loaded) state.queuedIncoming=new Incoming(null,CaptureProvider.uri(this),true);
+            else setPdf(CaptureProvider.uri(this),true);
+            return;
+        }
         if (requestCode!=PDF_REQUEST || resultCode!=RESULT_OK || data==null || data.getData()==null) return;
         Uri uri=data.getData();
         if (!"content".equalsIgnoreCase(uri.getScheme())) {
@@ -1127,6 +1309,47 @@ public final class MainActivity extends Activity {
         String type=null;
         try { type=getContentResolver().getType(uri); } catch (RuntimeException ignored) { /* decided again from the bytes */ }
         setPdf(uri,type!=null && type.startsWith("image/"));
+    }
+
+    /** Opens the phone's camera app; Atlas itself asks for no camera permission and keeps no copy of the photo. */
+    private void takePhoto() {
+        if (!canChange()) return;
+        CaptureProvider.clear(this);
+        Uri target=CaptureProvider.uri(this);
+        Intent intent=new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+        intent.putExtra(MediaStore.EXTRA_OUTPUT,target);
+        intent.setClipData(ClipData.newRawUri("",target));
+        intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try { startActivityForResult(intent,CAMERA_REQUEST); }
+        catch (ActivityNotFoundException|SecurityException error) {
+            notice(tr("Не удалось открыть камеру. Сделайте снимок обычной камерой и выберите его как файл.","The camera could not be opened. Take the photo with your camera app and choose it as a file."),true);
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] results) {
+        super.onRequestPermissionsResult(requestCode,permissions,results);
+        if (requestCode!=NOTIFY_REQUEST || state==null) return;
+        if (Reminders.permitted(this)) enableReminders();
+        else notice(tr("Уведомления для Atlas запрещены. Разрешите их в настройках телефона, чтобы получать напоминания.","Notifications are blocked for Atlas. Allow them in the phone settings to get reminders."),true);
+    }
+
+    private void enableReminders() {
+        Reminders.setEnabled(this,true);
+        int count=Reminders.sync(this,state.trips,ru());
+        notice(count>0?tr("Напоминания включены. Запланировано: ","Reminders are on. Scheduled: ")+count+".":
+                tr("Напоминания включены. В сохранённых поездках пока нет будущих рейсов, заездов или трансферов с известным временем.",
+                        "Reminders are on. Saved trips have no upcoming flights, check-ins or transfers with a known time yet."),false);
+    }
+
+    private void toggleReminders() {
+        if (state.busy) return;
+        if (Reminders.enabled(this)) {
+            Reminders.setEnabled(this,false);
+            Reminders.sync(this,state.trips,ru());
+            notice(tr("Напоминания выключены.","Reminders are off."),false);
+        } else if (Build.VERSION.SDK_INT>=33 && !Reminders.permitted(this)) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},NOTIFY_REQUEST);
+        } else enableReminders();
     }
 
     private void setPdf(Uri uri,boolean image) {
@@ -1327,6 +1550,13 @@ public final class MainActivity extends Activity {
             state.queuedIncoming=incoming;
             return;
         }
+        final String sharedKey=incoming.pdf==null?keyFrom(incoming.text):null;
+        if (sharedKey!=null) {
+            // A trip key sent from another phone is an invitation to open that trip, never text to import.
+            state.tab=SETTINGS;redraw();
+            restoreTrip(sharedKey);
+            return;
+        }
         Runnable apply=()->{
             state.tab=IMPORT;
             if (incoming.pdf!=null) {state.importText="";setPdf(incoming.pdf,incoming.image);}
@@ -1365,8 +1595,15 @@ public final class MainActivity extends Activity {
         if (record!=null) {
             section(tr("Текущая поездка","Current trip"));
             paragraph(record.label);
+            add(body,button(tr("Открыть на другом телефоне","Open on another phone"),false,this::transferTrip),0,10);
             add(body,button(tr("Удалить поездку","Delete trip"),false,this::deleteTrip),0,14);
         }
+        section(tr("Напоминания","Reminders"));
+        boolean reminders=Reminders.enabled(this);
+        paragraph(tr("За сутки и за 3 часа до вылета, утром в день заезда, за час до трансфера и за 2 часа до ресторана. Считаются на этом телефоне по сохранённым поездкам; о задержках и изменениях рейса Atlas не узнаёт.",
+                "A day and 3 hours before a flight, on the morning of a check-in, an hour before a transfer and 2 hours before a restaurant. Worked out on this phone from saved trips; Atlas does not learn about delays or flight changes."));
+        if (reminders && !Reminders.permitted(this)) paragraph(tr("Сейчас уведомления Atlas запрещены в настройках телефона.","Notifications for Atlas are currently blocked in the phone settings."));
+        add(body,button(reminders?tr("Выключить напоминания","Turn reminders off"):tr("Включить напоминания","Turn reminders on"),!reminders,this::toggleReminders),0,20);
         section(tr("О приложении","About"));
         paragraph(tr("Atlas хранит зашифрованную копию поездок на устройстве. Импорт и обновление используют сервер Atlas. Изменения бронирований не проверяются автоматически.",
                 "Atlas stores an encrypted copy of trips on this device. Importing and refreshing use the Atlas server. Booking changes are not checked automatically."));
@@ -1384,12 +1621,15 @@ public final class MainActivity extends Activity {
             return;
         }
         state.language=language;
+        Reminders.sync(this,state.trips,ru());
         state.notice=tr("Язык интерфейса изменён. Обновите поездку, чтобы получить тексты сервера на русском.",
                 "Interface language changed. Refresh a trip to receive server text in English.");
         state.noticeError=false;redraw();
     }
 
-    private void restoreTrip() {
+    private void restoreTrip() { restoreTrip(null); }
+
+    private void restoreTrip(String prefilled) {
         if (!canChange()) return;
         LinearLayout fields=vertical(); fields.setPadding(dp(24),dp(8),dp(24),0);
         EditText label=field(tr("Название поездки","Trip name"),false);
@@ -1400,11 +1640,14 @@ public final class MainActivity extends Activity {
         key.setFilters(new InputFilter[]{new InputFilter.LengthFilter(2048)});
         if (Build.VERSION.SDK_INT>=26) key.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         key.setSaveEnabled(false);
+        if (prefilled!=null) key.setText(prefilled);
         add(fields,key,0,8);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Восстановить поездку","Restore trip")).setView(fields)
                 .setNegativeButton(tr("Отмена","Cancel"),null).setPositiveButton(tr("Открыть","Open"),null).create();
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            String session=key.getText().toString().trim();
+            String typed=key.getText().toString().trim();
+            String embedded=keyFrom(typed);
+            final String session=embedded!=null?embedded:typed;
             if (session.isEmpty()) {key.setError(tr("Введите ключ","Enter an access key"));return;}
             String title=label.getText().toString().trim();
             if (title.isEmpty()) title=tr("Восстановленная поездка","Restored trip");
@@ -1523,12 +1766,16 @@ public final class MainActivity extends Activity {
     private void add(LinearLayout parent,View child,int top,int bottom) {
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,dp(top),0,dp(bottom));parent.addView(child,p);
     }
+    private void paint(Button b,boolean primary) {
+        b.setTextColor(primary?SURFACE:INK);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(primary?0x557a979e:LINE),shape(primary?INK:SURFACE,14,primary?Color.TRANSPARENT:LINE),null));
+    }
     private Button button(String title,boolean primary,Runnable action) {
         Button b=new Button(this);b.setText(title);b.setTextSize(15);b.setTextColor(primary?SURFACE:INK);
         b.setAllCaps(false);b.setTypeface(Typeface.DEFAULT,Typeface.NORMAL);b.setMinHeight(dp(50));b.setMinimumHeight(dp(50));
         b.setPadding(dp(16),dp(10),dp(16),dp(10));b.setStateListAnimator(null);
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(primary?0x557a979e:LINE),shape(primary?INK:SURFACE,14,primary?Color.TRANSPARENT:LINE),null));
-        b.setEnabled(state==null||!state.busy);b.setAlpha(b.isEnabled()?1f:.55f);b.setOnClickListener(v->action.run());return b;
+        b.setEnabled(state==null||!state.busy);b.setAlpha(b.isEnabled()?1f:.55f);b.setOnClickListener(v->{if (action!=null) action.run();});return b;
     }
     private EditText field(String hint,boolean multiline) {
         EditText v=new EditText(this);v.setTextSize(16);v.setTextColor(INK);v.setHintTextColor(MUTED);v.setHint(hint);

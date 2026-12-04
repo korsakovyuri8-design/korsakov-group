@@ -14,12 +14,14 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ANDROID = '{http://schemas.android.com/apk/res/android}'
 PACKAGE = 'com.korsakovgroup.atlas'
 MAIN_ACTIVITY = PACKAGE + '.MainActivity'
-VERSION_CODE = 9
-VERSION_NAME = '0.4.2'
+VERSION_CODE = 10
+VERSION_NAME = '0.4.3'
 MIN_SDK = 24
 TARGET_SDK = 36
 # Any picture type is accepted: the app decodes it and uploads a re-encoded JPEG, never the original file.
 SHARE_TYPES = ['application/pdf', 'image/*', 'text/plain']
+PERMISSIONS = {'android.permission.INTERNET', 'android.permission.POST_NOTIFICATIONS',
+               'android.permission.RECEIVE_BOOT_COMPLETED'}
 BACKUP_DOMAINS = {'root', 'file', 'database', 'sharedpref', 'external',
                   'device_root', 'device_file', 'device_database', 'device_sharedpref'}
 
@@ -47,7 +49,9 @@ def check_native_manifest(root, compiled=False, debug=False):
                 'androidbrowserhelper' not in name.lower(), 'Native client must not declare TWA metadata')
     permissions = {node.get(ANDROID + 'name') for node in root
                    if node.tag in ('uses-permission', 'uses-permission-sdk-23')}
-    require(permissions == {'android.permission.INTERNET'}, 'Review unexpected native Android permissions')
+    # Notifications and the boot broadcast serve local trip reminders only; the camera is used through
+    # the phone's own camera app, so no CAMERA permission is declared.
+    require(permissions == PERMISSIONS, 'Review unexpected native Android permissions')
     activities = app.findall('activity')
     require(len(activities) == 1 and not app.findall('activity-alias'), 'Expected only native MainActivity')
     activity = activities[0]
@@ -57,8 +61,25 @@ def check_native_manifest(root, compiled=False, debug=False):
     # Compiled aapt/protobuf manifests store singleTop as ActivityInfo enum 1.
     require(activity.get(ANDROID + 'launchMode') in (('singleTop', '1') if compiled else ('singleTop',)),
             'Keep share delivery through singleTop MainActivity')
-    require(not any(app.findall(tag) for tag in ('service', 'receiver', 'provider')),
-            'Review added native services/receivers/providers')
+    require(not app.findall('service'), 'Review added native services')
+    receivers = app.findall('receiver')
+    require(len(receivers) == 1 and
+            receivers[0].get(ANDROID + 'name') in ('.ReminderReceiver', PACKAGE + '.ReminderReceiver') and
+            receivers[0].get(ANDROID + 'exported') == 'false' and
+            not receivers[0].get(ANDROID + 'permission'),
+            'Only the private trip-reminder receiver is expected')
+    received = {x.get(ANDROID + 'name') for f in receivers[0].findall('intent-filter') for x in f.findall('action')}
+    require(received == {'android.intent.action.BOOT_COMPLETED'},
+            'The reminder receiver listens for the restart broadcast only')
+    providers = app.findall('provider')
+    require(len(providers) == 1 and
+            providers[0].get(ANDROID + 'name') in ('.CaptureProvider', PACKAGE + '.CaptureProvider') and
+            providers[0].get(ANDROID + 'exported') == 'false' and
+            providers[0].get(ANDROID + 'grantUriPermissions') == 'true',
+            'Only the private camera-capture provider is expected')
+    authority = providers[0].get(ANDROID + 'authorities', '')
+    require(authority.endswith('.capture') if compiled else authority == '${applicationId}.capture',
+            'The capture provider authority must follow the application ID')
     launchers = []
     share_types = []
     for intent in activity.findall('intent-filter'):

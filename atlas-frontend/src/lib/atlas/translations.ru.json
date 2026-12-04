@@ -356,7 +356,7 @@
   "Saved on this device. Times and changes may be outdated. Reconnect to update or edit.": "Сохранено на этом устройстве. Время и изменения могут устареть. Подключитесь к интернету для обновления и редактирования.",
   "Last saved": "Последнее сохранение",
   "Upload PDF": "Добавить PDF",
-  "Text PDFs only, up to 5 MB and 20 pages. Scans and password-protected files are not supported.": "PDF с текстом, до 5 МБ и 20 страниц. Сканы и защищённые паролем файлы не поддерживаются.",
+  "PDF up to 5 MB and 20 pages. Scanned pages are read on the Atlas server; password-protected files are not supported.": "PDF до 5 МБ и 20 страниц. Сканы распознаются на сервере Atlas; файлы, защищённые паролем, не поддерживаются.",
   "Choose a PDF file up to 5 MB.": "Выберите PDF размером до 5 МБ.",
   "Remove file": "Убрать файл",
   "Shared text is ready to review. Add it when you are ready.": "Текст получен. Проверьте его и нажмите «Добавить в поездку».",

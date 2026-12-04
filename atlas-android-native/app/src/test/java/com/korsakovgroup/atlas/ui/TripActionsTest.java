@@ -1,0 +1,146 @@
+package com.korsakovgroup.atlas.ui;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+
+import java.util.List;
+import java.util.TimeZone;
+
+import static org.junit.Assert.*;
+
+public final class TripActionsTest {
+    private static final long HOUR = 3600_000L;
+    private static final TimeZone TASHKENT = TimeZone.getTimeZone("Asia/Tashkent");
+    // 2026-10-18T08:15:00Z
+    private static final long DEPARTS = 1792311300000L;
+
+    private static JSONObject time(String local, String utc, String zone) throws Exception {
+        JSONObject t = new JSONObject().put("local", local);
+        if (utc != null) t.put("utc", utc);
+        if (zone != null) t.put("timezone", zone);
+        return t;
+    }
+
+    private static JSONObject flight(String status) throws Exception {
+        return new JSONObject().put("key", "flight|1").put("kind", "flight").put("status", status)
+                .put("detail", new JSONObject().put("flight_number", "DM1432")
+                        .put("origin", new JSONObject().put("code", "LGW").put("city", "London"))
+                        .put("destination", new JSONObject().put("code", "TGD").put("city", "Podgorica"))
+                        .put("departs", time("2026-10-18T09:15", "2026-10-18T08:15:00+00:00", "Europe/London"))
+                        .put("arrives", time("2026-10-18T12:55", "2026-10-18T10:55:00+00:00", "Europe/Podgorica")));
+    }
+
+    private static JSONObject hotel() throws Exception {
+        return new JSONObject().put("key", "hotel|1").put("kind", "accommodation").put("status", "confirmed")
+                .put("detail", new JSONObject().put("address", "Stari Grad 12").put("locality", "Kotor")
+                        .put("check_in", new JSONObject().put("date", "2026-10-18").put("from", "15:00"))
+                        .put("check_out", new JSONObject().put("date", "2026-10-21")));
+    }
+
+    private static JSONObject trip(JSONObject... items) throws Exception {
+        JSONArray list = new JSONArray(), bookings = new JSONArray();
+        for (JSONObject item : items) {
+            list.put(item);
+            bookings.put(new JSONObject().put("key", item.getString("key")).put("kind", item.getString("kind"))
+                    .put("title", "flight".equals(item.getString("kind")) ? "Рейс DM1432 London → Podgorica" : "Hotel Demo Kotor")
+                    .put("when", "2026-10-18").put("status", item.getString("status")).put("reference", "SECRET1"));
+        }
+        return new JSONObject().put("items", list).put("bookings", bookings)
+                .put("route", new JSONArray().put("London").put("Kotor")).put("dates", "18–21 Oct 2026");
+    }
+
+    @Test public void serverUtcTimePlacesAFlightOnTheClock() throws Exception {
+        assertEquals(DEPARTS, TripActions.instant(flight("confirmed").getJSONObject("detail").getJSONObject("departs"), null));
+    }
+
+    @Test public void localTimeNeedsAZoneUnlessAFallbackIsAllowed() throws Exception {
+        assertEquals(-1, TripActions.instant(time("2026-10-18T09:15", null, null), null));
+        assertEquals(-1, TripActions.instant(time("2026-10-18T09:15", null, "Not/AZone"), null));
+        assertEquals(DEPARTS, TripActions.instant(time("2026-10-18T09:15", null, "Europe/London"), null));
+        assertEquals(DEPARTS - 4 * HOUR, TripActions.instant(time("2026-10-18T09:15", null, null), TASHKENT));
+        assertEquals(-1, TripActions.instant(time("soon", null, "Europe/London"), TASHKENT));
+    }
+
+    @Test public void flightGetsTwoRemindersAndPastOnesAreDropped() throws Exception {
+        JSONObject trip = trip(flight("confirmed"));
+        List<TripActions.Reminder> early = TripActions.reminders(trip, true, DEPARTS - 48 * HOUR, TASHKENT);
+        assertEquals(2, early.size());
+        assertEquals(DEPARTS - 24 * HOUR, early.get(0).at);
+        assertEquals("Вылет завтра", early.get(0).title);
+        assertTrue(early.get(0).text.contains("DM1432") && early.get(0).text.contains("09:15"));
+        assertEquals(DEPARTS - 3 * HOUR, early.get(1).at);
+        assertNotEquals(early.get(0).id, early.get(1).id);
+        List<TripActions.Reminder> late = TripActions.reminders(trip, false, DEPARTS - 5 * HOUR, TASHKENT);
+        assertEquals(1, late.size());
+        assertEquals("Flight in 3 hours", late.get(0).title);
+        assertTrue(TripActions.reminders(trip, false, DEPARTS, TASHKENT).isEmpty());
+    }
+
+    @Test public void cancelledBookingsAndUnplacedTimesAreNeverAnnounced() throws Exception {
+        assertTrue(TripActions.reminders(trip(flight("cancelled")), true, 0, TASHKENT).isEmpty());
+        JSONObject vague = flight("confirmed");
+        vague.getJSONObject("detail").put("departs", time("2026-10-18T09:15", null, null));
+        assertTrue(TripActions.reminders(trip(vague), true, 0, TASHKENT).isEmpty());
+    }
+
+    @Test public void hotelIsAnnouncedOnTheMorningOfCheckIn() throws Exception {
+        List<TripActions.Reminder> list = TripActions.reminders(trip(hotel()), false, 0, TASHKENT);
+        assertEquals(1, list.size());
+        // 09:00 in Tashkent (UTC+5) on 18 October 2026
+        assertEquals(1792296000000L, list.get(0).at);
+        assertEquals("Hotel Demo Kotor · check-in from 15:00", list.get(0).text);
+    }
+
+    @Test public void calendarEntriesFollowTheBooking() throws Exception {
+        TripActions.Event f = TripActions.event(flight("confirmed"), "DM1432", TASHKENT);
+        assertEquals(DEPARTS, f.begin);
+        assertEquals(DEPARTS + 160 * 60_000L, f.end);
+        assertFalse(f.allDay);
+        assertEquals("LGW airport London", f.location);
+        TripActions.Event h = TripActions.event(hotel(), "Hotel Demo Kotor", TASHKENT);
+        assertTrue(h.allDay);
+        assertEquals(1792281600000L, h.begin);            // 2026-10-18T00:00Z
+        assertEquals(1792281600000L + 4 * 24 * HOUR, h.end); // exclusive end after the check-out day
+        assertEquals("Stari Grad 12, Kotor", h.location);
+        assertNull(TripActions.event(new JSONObject().put("kind", "plan").put("detail", new JSONObject()), "x", TASHKENT));
+        assertNull(TripActions.event(null, "x", TASHKENT));
+    }
+
+    @Test public void mapAndStatusQueriesUseOnlyStatedFacts() throws Exception {
+        assertEquals("LGW airport London", TripActions.mapQuery(flight("confirmed"), "x"));
+        assertEquals("Hotel Demo Kotor, Stari Grad 12, Kotor", TripActions.mapQuery(hotel(), "Hotel Demo Kotor"));
+        JSONObject bare = hotel();
+        bare.put("detail", new JSONObject());
+        assertEquals("", TripActions.mapQuery(bare, "Hotel Demo Kotor"));
+        assertEquals("DM1432 статус рейса", TripActions.flightStatusQuery(flight("confirmed"), true));
+        assertEquals("", TripActions.flightStatusQuery(hotel(), true));
+        JSONObject odd = flight("confirmed");
+        odd.getJSONObject("detail").put("flight_number", "DM 14&q=");
+        assertEquals("", TripActions.flightStatusQuery(odd, false));
+    }
+
+    @Test public void sharedSummaryLeavesOutBookingReferences() throws Exception {
+        String text = TripActions.summary("Черногория", trip(flight("confirmed"), hotel()), true);
+        assertTrue(text.startsWith("Черногория\nLondon → Kotor\n18–21 Oct 2026\n"));
+        assertTrue(text.contains("• Рейс DM1432 London → Podgorica — 2026-10-18"));
+        assertTrue(text.contains("• Отель: Hotel Demo Kotor"));
+        assertFalse(text.contains("SECRET1"));
+    }
+
+    @Test public void datesAreShownInRussianWithoutChangingOtherWords() {
+        assertEquals("16 января 2027", TripActions.localDate("16 January 2027", true));
+        assertEquals("3–9 мая", TripActions.localDate("3–9 May", true));
+        assertEquals("12 февраля", TripActions.localDate("12 Feb", true));
+        assertEquals("16 January 2027", TripActions.localDate("16 January 2027", false));
+        assertEquals("Maybe Marching", TripActions.localDate("Maybe Marching", true));
+        assertEquals("", TripActions.localDate(null, true));
+    }
+
+    @Test public void manualPlanSentenceIsOneCleanLine() {
+        assertEquals("I want to go to Самарканд on 16 January 2027", TripActions.planSentence(" Самарканд. ", false, 16, 1, 2027));
+        assertEquals("I'm staying at Hotel Registan Plaza", TripActions.planSentence("Hotel\nRegistan  Plaza", true, 0, 0, 0));
+        assertEquals("", TripActions.planSentence("   ", false, 1, 1, 2027));
+        assertEquals("I want to go to Tbilisi", TripActions.planSentence("Tbilisi", false, 40, 13, 2027));
+    }
+}

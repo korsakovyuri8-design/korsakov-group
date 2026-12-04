@@ -1,0 +1,316 @@
+package com.korsakovgroup.atlas.ui;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.text.ParseException;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
+
+/** What a saved booking can hand to other apps on the phone: a map query, a calendar entry,
+ *  a flight-status search, a plain-text summary and local reminders.
+ *  Everything is derived from facts the server already returned; nothing is looked up or guessed.
+ */
+public final class TripActions {
+    private TripActions() { }
+
+    public static final int MAX_REMINDERS = 30;
+    private static final long HOUR = 60L * 60L * 1000L;
+    private static final String[] EN_MONTHS = {"January", "February", "March", "April", "May", "June", "July",
+            "August", "September", "October", "November", "December"};
+    private static final String[] RU_MONTHS = {"января", "февраля", "марта", "апреля", "мая", "июня", "июля",
+            "августа", "сентября", "октября", "ноября", "декабря"};
+
+    public static final class Event {
+        public final String title;
+        public final String location;
+        public final long begin;
+        public final long end;
+        public final boolean allDay;
+        Event(String title, String location, long begin, long end, boolean allDay) {
+            this.title = title; this.location = location; this.begin = begin; this.end = end; this.allDay = allDay;
+        }
+    }
+
+    public static final class Reminder implements Comparable<Reminder> {
+        public final int id;
+        public final long at;
+        public final String title;
+        public final String text;
+        Reminder(int id, long at, String title, String text) { this.id = id; this.at = at; this.title = title; this.text = text; }
+        @Override public int compareTo(Reminder other) { return Long.compare(at, other.at); }
+    }
+
+    private static String text(JSONObject o, String key) { return TripPresentation.text(o, key); }
+    private static String tr(boolean ru, String russian, String english) { return ru ? russian : english; }
+
+    /** The detailed item behind a booking card, by its canonical key. */
+    public static JSONObject item(JSONObject trip, String key) {
+        if (trip == null || key == null || key.isEmpty()) return null;
+        JSONArray items = TripPresentation.array(trip, "items");
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item != null && key.equals(text(item, "key"))) return item;
+        }
+        return null;
+    }
+
+    private static String bookingTitle(JSONObject trip, String key) {
+        JSONArray bookings = TripPresentation.array(trip, "bookings");
+        for (int i = 0; i < bookings.length(); i++) {
+            JSONObject b = bookings.optJSONObject(i);
+            if (b != null && key.equals(text(b, "key"))) return text(b, "title");
+        }
+        return "";
+    }
+
+    private static boolean cancelled(JSONObject item) { return "cancelled".equals(text(item, "status")); }
+
+    /** Milliseconds for a server time object; -1 when it cannot be placed on the clock.
+     *  A bare local time without a zone is used only when {@code fallback} is given. */
+    static long instant(JSONObject time, TimeZone fallback) {
+        if (time == null) return -1;
+        String utc = text(time, "utc");
+        if (!utc.isEmpty()) {
+            try {
+                SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US);
+                format.setLenient(false);
+                Date parsed = format.parse(utc);
+                if (parsed != null) return parsed.getTime();
+            } catch (ParseException | IllegalArgumentException ignored) { /* fall through to the local form */ }
+        }
+        String local = text(time, "local");
+        if (local.length() < 16) return -1;
+        String zone = text(time, "timezone");
+        TimeZone tz = null;
+        if (!zone.isEmpty()) {
+            TimeZone named = TimeZone.getTimeZone(zone);
+            // getTimeZone answers GMT for an unknown id; accept GMT only when it was asked for.
+            if (!"GMT".equals(named.getID()) || zone.equals("GMT") || zone.equals("UTC")) tz = named;
+        }
+        if (tz == null) tz = fallback;
+        if (tz == null) return -1;
+        try {
+            SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US);
+            format.setLenient(false);
+            format.setTimeZone(tz);
+            Date parsed = format.parse(local.substring(0, 16));
+            return parsed == null ? -1 : parsed.getTime();
+        } catch (ParseException | IllegalArgumentException error) {
+            return -1;
+        }
+    }
+
+    private static long day(String date, TimeZone zone, int hour) {
+        if (date == null || date.length() < 10) return -1;
+        try {
+            SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd HH", Locale.US);
+            format.setLenient(false);
+            format.setTimeZone(zone);
+            Date parsed = format.parse(date.substring(0, 10) + " " + (hour < 10 ? "0" : "") + hour);
+            return parsed == null ? -1 : parsed.getTime();
+        } catch (ParseException | IllegalArgumentException error) {
+            return -1;
+        }
+    }
+
+    private static String clock(JSONObject time) {
+        String local = text(time, "local");
+        return local.length() >= 16 ? local.substring(11, 16) : "";
+    }
+
+    private static String airport(JSONObject place) {
+        String code = text(place, "code"), city = text(place, "city");
+        if (!code.isEmpty()) return code + " airport" + (city.isEmpty() ? "" : " " + city);
+        return city;
+    }
+
+    private static String spot(JSONObject place) {
+        return TripPresentation.join(", ", text(place, "place"), text(place, "address"), text(place, "locality"), text(place, "city"));
+    }
+
+    /** A place a map app can search for, or "" when the booking names none. */
+    public static String mapQuery(JSONObject item, String title) {
+        if (item == null) return "";
+        JSONObject d = item.optJSONObject("detail");
+        if (d == null) return "";
+        switch (text(item, "kind")) {
+            case "flight": return airport(d.optJSONObject("origin"));
+            case "accommodation": {
+                String where = TripPresentation.join(", ", text(d, "address"), text(d, "locality"));
+                return where.isEmpty() ? "" : TripPresentation.join(", ", title, where);
+            }
+            case "restaurant": {
+                String where = TripPresentation.join(", ", text(d, "address"), text(d, "locality"));
+                String venue = text(d, "venue");
+                return where.isEmpty() && venue.isEmpty() ? "" : TripPresentation.join(", ", venue, where);
+            }
+            case "transfer": return spot(d.optJSONObject("pickup"));
+            default: return "";
+        }
+    }
+
+    /** Words for a web search that shows the live status of this flight, or "". */
+    public static String flightStatusQuery(JSONObject item, boolean ru) {
+        if (item == null || !"flight".equals(text(item, "kind"))) return "";
+        JSONObject d = item.optJSONObject("detail");
+        String number = text(d, "flight_number");
+        if (number.isEmpty() || number.length() > 10) return "";
+        for (int i = 0; i < number.length(); i++) {
+            if (!Character.isLetterOrDigit(number.charAt(i))) return "";
+        }
+        return number + tr(ru, " статус рейса", " flight status");
+    }
+
+    /** A calendar entry for this booking, or null when its time is not known precisely enough. */
+    public static Event event(JSONObject item, String title, TimeZone device) {
+        if (item == null) return null;
+        JSONObject d = item.optJSONObject("detail");
+        if (d == null) return null;
+        String kind = text(item, "kind");
+        if ("accommodation".equals(kind)) {
+            TimeZone utc = TimeZone.getTimeZone("UTC");
+            long begin = day(text(d.optJSONObject("check_in"), "date"), utc, 0);
+            long end = day(text(d.optJSONObject("check_out"), "date"), utc, 0);
+            if (begin < 0) return null;
+            // All-day entries are UTC midnights and end on the morning after the last day shown.
+            if (end < begin) end = begin;
+            return new Event(title, TripPresentation.join(", ", text(d, "address"), text(d, "locality")),
+                    begin, end + 24 * HOUR, true);
+        }
+        long begin, end;
+        String where;
+        if ("flight".equals(kind)) {
+            begin = instant(d.optJSONObject("departs"), device);
+            end = instant(d.optJSONObject("arrives"), device);
+            where = airport(d.optJSONObject("origin"));
+        } else if ("transfer".equals(kind)) {
+            begin = instant(d.optJSONObject("pickup_at"), device);
+            end = instant(d.optJSONObject("dropoff_at"), device);
+            where = spot(d.optJSONObject("pickup"));
+        } else if ("restaurant".equals(kind)) {
+            begin = instant(d.optJSONObject("starts"), device);
+            end = begin < 0 ? -1 : begin + 2 * HOUR;
+            where = TripPresentation.join(", ", text(d, "venue"), text(d, "address"), text(d, "locality"));
+        } else {
+            return null;
+        }
+        if (begin < 0) return null;
+        if (end <= begin) end = begin + HOUR;
+        return new Event(title, where, begin, end, false);
+    }
+
+    private static void remind(List<Reminder> out, long now, String key, String tag, long at, String title, String text) {
+        if (at <= now || title.isEmpty()) return;
+        out.add(new Reminder((key + "|" + tag).hashCode(), at, title, text));
+    }
+
+    /** Local reminders for one saved trip. A time is used only when the server placed it on the clock;
+     *  hotel check-in has a date alone, so it is announced at 09:00 on this phone. */
+    public static List<Reminder> reminders(JSONObject trip, boolean ru, long now, TimeZone device) {
+        List<Reminder> out = new ArrayList<>();
+        JSONArray items = TripPresentation.array(trip, "items");
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null || cancelled(item)) continue;
+            JSONObject d = item.optJSONObject("detail");
+            String key = text(item, "key"), kind = text(item, "kind");
+            if (d == null || key.isEmpty()) continue;
+            String title = bookingTitle(trip, key);
+            if ("flight".equals(kind)) {
+                JSONObject departs = d.optJSONObject("departs");
+                long at = instant(departs, null);
+                if (at < 0) continue;
+                String name = title.isEmpty() ? text(d, "flight_number") : title;
+                String when = clock(departs);
+                String line = when.isEmpty() ? name : name + tr(ru, " · вылет в ", " · departs ") + when
+                        + tr(ru, " (местное время)", " (local time)");
+                remind(out, now, key, "24h", at - 24 * HOUR, tr(ru, "Вылет завтра", "Flight tomorrow"), line);
+                remind(out, now, key, "3h", at - 3 * HOUR, tr(ru, "Вылет через 3 часа", "Flight in 3 hours"), line);
+            } else if ("accommodation".equals(kind)) {
+                long at = day(text(d.optJSONObject("check_in"), "date"), device, 9);
+                String from = text(d.optJSONObject("check_in"), "from");
+                String line = title + (from.isEmpty() ? "" : tr(ru, " · заезд с ", " · check-in from ") + from);
+                if (at >= 0) remind(out, now, key, "day", at, tr(ru, "Сегодня заезд в отель", "Hotel check-in today"), line);
+            } else if ("transfer".equals(kind)) {
+                JSONObject pickup = d.optJSONObject("pickup_at");
+                long at = instant(pickup, null);
+                if (at < 0) continue;
+                String place = spot(d.optJSONObject("pickup"));
+                String line = TripPresentation.join(" · ", title.isEmpty() ? place : title, clock(pickup));
+                remind(out, now, key, "1h", at - HOUR, tr(ru, "Трансфер через час", "Transfer in 1 hour"), line);
+            } else if ("restaurant".equals(kind)) {
+                JSONObject starts = d.optJSONObject("starts");
+                long at = instant(starts, null);
+                if (at < 0) continue;
+                String name = title.isEmpty() ? text(d, "venue") : title;
+                remind(out, now, key, "2h", at - 2 * HOUR, tr(ru, "Столик через 2 часа", "Table in 2 hours"),
+                        TripPresentation.join(" · ", name, clock(starts)));
+            }
+        }
+        Collections.sort(out);
+        return out;
+    }
+
+    /** A short plain-text itinerary for a messenger. Booking references and guest names are left out. */
+    public static String summary(String label, JSONObject trip, boolean ru) {
+        StringBuilder b = new StringBuilder();
+        if (label != null && !label.trim().isEmpty()) b.append(label.trim()).append('\n');
+        String route = TripPresentation.route(trip), dates = text(trip, "dates");
+        if (!route.isEmpty()) b.append(route).append('\n');
+        if (!dates.isEmpty()) b.append(dates).append('\n');
+        List<TripPresentation.Booking> bookings = TripPresentation.bookings(trip, ru);
+        if (!bookings.isEmpty()) b.append('\n');
+        for (TripPresentation.Booking booking : bookings) {
+            b.append("• ");
+            if (!booking.title.toLowerCase(Locale.ROOT).contains(TripPresentation.kind(booking.kind, ru).toLowerCase(Locale.ROOT))) {
+                b.append(TripPresentation.kind(booking.kind, ru)).append(": ");
+            }
+            b.append(booking.title);
+            if (!booking.when.isEmpty()) b.append(" — ").append(booking.when);
+            if (booking.plan) b.append(tr(ru, " (план, не бронь)", " (plan, not booked)"));
+            b.append('\n');
+        }
+        b.append('\n').append(tr(ru, "Из Korsakov Atlas", "From Korsakov Atlas"));
+        return b.toString();
+    }
+
+    /** "16 January 2027" → "16 января 2027" for display; the stored fact is not changed. */
+    public static String localDate(String dateText, boolean ru) {
+        if (!ru || dateText == null || dateText.isEmpty()) return dateText == null ? "" : dateText;
+        String out = dateText;
+        for (int i = 0; i < EN_MONTHS.length; i++) {
+            out = out.replaceAll("(?<![A-Za-z])" + EN_MONTHS[i] + "(?![A-Za-z])", RU_MONTHS[i]);
+            if (EN_MONTHS[i].length() > 3) {
+                out = out.replaceAll("(?<![A-Za-z])" + EN_MONTHS[i].substring(0, 3) + "(?![A-Za-z])", RU_MONTHS[i]);
+            }
+        }
+        return out;
+    }
+
+    /** One line a traveller typed about a place, with no control characters; "" if unusable. */
+    public static String cleanPlace(String value) {
+        if (value == null) return "";
+        String place = value.replaceAll("[\\p{Cntrl}]+", " ").replaceAll("\\s+", " ").trim();
+        place = place.replaceAll("[.!?;:,]+$", "").trim();
+        return place.length() > 80 ? "" : place;
+    }
+
+    /** The sentence sent for a manually added plan. It is the traveller's own statement and
+     *  the server keeps it as "stated", never as a provider booking.
+     *  @param month 1–12, or 0 when no date was chosen */
+    public static String planSentence(String place, boolean stay, int day, int month, int year) {
+        String name = cleanPlace(place);
+        if (name.isEmpty()) return "";
+        String text = (stay ? "I'm staying at " : "I want to go to ") + name;
+        if (month >= 1 && month <= 12 && day >= 1 && day <= 31 && year >= 2000 && year <= 2100) {
+            text += " on " + day + " " + EN_MONTHS[month - 1] + " " + year;
+        }
+        return text;
+    }
+}

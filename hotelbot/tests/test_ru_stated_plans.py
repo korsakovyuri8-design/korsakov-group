@@ -181,3 +181,16 @@ def test_dated_russian_plan_round_trips_through_live_api():
             assert plans[0]["detail"]["date_text"] == "16 January 2027"
     finally:
         store.close()
+
+
+def test_plan_placeholder_title_is_russian_in_the_import_card():
+    store = SessionStore(ttl_seconds=3600)
+    try:
+        with TestClient(create_app(store=store)) as client:
+            body = client.post("/demo/import", headers={"X-Atlas-Language": "ru"},
+                               json={"text": "Хочу слетать в Дубай"}).json()
+            assert body["understood"]["title"] == "Ваш план"
+            assert body["understood"]["when"] == "Даты не указаны"
+            assert body["understood"]["route"] == "Дубай"
+    finally:
+        store.close()

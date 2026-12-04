@@ -160,13 +160,13 @@ public final class TripPresentation {
             row(facts, ru, "Событие", "Event", event);
             row(facts, ru, "Откуда", "From", text(d, "origin_text"));
             row(facts, ru, "Место", "Place", text(d, "place"));
-            row(facts, ru, "Дата", "Date", text(d, "date_text"));
+            row(facts, ru, "Дата", "Date", TripActions.localDate(text(d, "date_text"), ru));
             row(facts, ru, "Время", "Timing", text(d, "timing_text"));
             row(facts, ru, "Продолжительность", "Duration", text(d, "duration_text"));
             row(facts, ru, "Заметка", "Note", text(d, "note"));
             result.add(new Booking(text(item, "key"), "plan",
                     !event.isEmpty() ? event : (placeName.isEmpty() ? tr(ru, "Ваш план", "Your plan") : placeName),
-                    explicitDate.isEmpty() ? text(d, "timing_text") : explicitDate,
+                    explicitDate.isEmpty() ? text(d, "timing_text") : TripActions.localDate(explicitDate, ru),
                     tr(ru, "Пока только план", "Not booked yet"), true, facts));
         }
         return result;

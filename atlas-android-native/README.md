@@ -183,3 +183,15 @@ trip deletion. Complete privacy/deployment and feature decisions before wider te
 - Refusal messages distinguish an unreadable document from one that needs clarification.
 - Backend: Russian stated plans keep a calendar date the guest wrote ("16 января 2027", "с 3 по 9 мая").
 - Verified samples for testers: `docs/atlas/TESTER_SAMPLES.md`.
+
+## Atlas 0.4.3 — reminders and hand-offs to other apps (source only)
+
+- Version `0.4.3`, versionCode `10`.
+- **Trip reminders** (Settings, off by default): a day and 3 hours before a flight, 09:00 on a check-in day, 1 hour before a transfer, 2 hours before a restaurant. Computed on the phone from saved trips by `ui/TripActions.reminders`; scheduled as inexact alarms by `Reminders`; shown and restored after a restart by `ReminderReceiver`. They do not know about delays.
+- New manifest entries, enforced by `scripts/check_project.py`: `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, the non-exported `ReminderReceiver`, and the non-exported `CaptureProvider`. No `CAMERA` permission: the photo is taken by the phone's camera app into one private cache file that is deleted after import.
+- Booking details: open on the map, directions, flight-status web search, add to calendar. Each opens another app with only that entry's address, flight number or time.
+- Trip: share a short text itinerary (no booking references or names).
+- Import: take a photo, add a plan manually (sent as the traveller's own statement, stays "stated"), and a hint on sharing an email into Atlas.
+- Settings → "Open on another phone": shows/sends `ATLAS-KEY:<access key>`; sharing that line into Atlas or pasting it into Restore opens the same trip. Not an account and not automatic sync.
+- Russian display of plan dates ("16 января 2027"); the server now localises its plan placeholders.
+- Type-checked against the Android framework and unit-tested here; built and linted in CI. Not run on a device.

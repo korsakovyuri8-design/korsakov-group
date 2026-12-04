@@ -30,7 +30,7 @@ public final class TripPresentationTest {
         TripPresentation.Booking plan = rows.get(0);
         assertTrue(plan.plan);
         assertEquals("Грузия", plan.title);
-        assertEquals("15 December 2026", plan.when);
+        assertEquals("15 декабря 2026", plan.when);
         assertEquals("Пока только план", plan.status);
     }
 

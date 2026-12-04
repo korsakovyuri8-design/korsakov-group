@@ -102,7 +102,23 @@ class NativeManifestTests(unittest.TestCase):
 
     def test_unreviewed_exported_receiver_is_rejected(self):
         ET.SubElement(self.app, 'receiver', {ANDROID + 'name': '.Receiver', ANDROID + 'exported': 'true'})
-        with self.assertRaisesRegex(ValueError, 'services/receivers/providers'):
+        with self.assertRaisesRegex(ValueError, 'trip-reminder receiver'):
+            check_native_manifest(self.root)
+
+    def test_capture_provider_must_stay_private(self):
+        self.app.find('provider').set(ANDROID + 'exported', 'true')
+        with self.assertRaisesRegex(ValueError, 'camera-capture provider'):
+            check_native_manifest(self.root)
+
+    def test_reminder_receiver_listens_only_for_restart(self):
+        intent = ET.SubElement(self.app.find('receiver'), 'intent-filter')
+        ET.SubElement(intent, 'action', {ANDROID + 'name': 'android.intent.action.PACKAGE_ADDED'})
+        with self.assertRaisesRegex(ValueError, 'restart broadcast'):
+            check_native_manifest(self.root)
+
+    def test_camera_permission_is_not_declared(self):
+        ET.SubElement(self.root, 'uses-permission', {ANDROID + 'name': 'android.permission.CAMERA'})
+        with self.assertRaisesRegex(ValueError, 'permissions'):
             check_native_manifest(self.root)
 
     def test_storage_permission_is_not_needed_for_content_uri_import(self):
@@ -116,8 +132,8 @@ class NativeManifestTests(unittest.TestCase):
 
     def test_compiled_version_and_single_top_enum_are_verified(self):
         self.root.set('package', PACKAGE)
-        self.root.set(ANDROID + 'versionCode', '9')
-        self.root.set(ANDROID + 'versionName', '0.4.2')
+        self.root.set(ANDROID + 'versionCode', '10')
+        self.root.set(ANDROID + 'versionName', '0.4.3')
         ET.SubElement(self.root, 'uses-sdk', {ANDROID + 'minSdkVersion': '24', ANDROID + 'targetSdkVersion': '36'})
         self.activity.set(ANDROID + 'launchMode', '1')
         check_native_manifest(self.root, compiled=True)

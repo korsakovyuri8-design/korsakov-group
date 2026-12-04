@@ -118,7 +118,7 @@ export function ImportPage() {
 
         {isLive && <div className="mt-6 rounded-xl border border-border p-4">
           <label className="flex items-center gap-2 font-medium" htmlFor="booking-pdf"><FileUp className="size-4" />{t("Upload PDF")}</label>
-          <p className="mt-2 text-xs text-muted-foreground">{t("Text PDFs only, up to 5 MB and 20 pages. Scans and password-protected files are not supported.")}</p>
+          <p className="mt-2 text-xs text-muted-foreground">{t("PDF up to 5 MB and 20 pages. Scanned pages are read on the Atlas server; password-protected files are not supported.")}</p>
           <input id="booking-pdf" type="file" accept="application/pdf,.pdf" disabled={busy} className="mt-3 block w-full text-sm" onChange={(event) => {
             const selected = event.target.files?.[0];
             if (!selected) { setFile(null); return; }
