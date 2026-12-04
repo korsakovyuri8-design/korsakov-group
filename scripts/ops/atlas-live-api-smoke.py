@@ -78,12 +78,15 @@ def smoke():
         token = created.get("session")
         ensure(isinstance(token, str) and len(token) > 20, "trip_access_token_missing")
         understood = created.get("understood", {})
-        ensure(isinstance(understood, dict) and understood.get("kind") == "plan"
-               and understood.get("status") == "Stated", "plan_not_stated")
+        # "understood.status" is translated for RU clients (e.g. "Указано вами").
+        # Compare machine-stable fields, not display text, for release checks.
+        ensure(isinstance(understood, dict) and understood.get("kind") == "plan",
+               "plan_not_recognised")
         trip = created.get("trip", {})
         ensure(trip.get("bookings") == [], "synthetic_booking_invented")
         plans = [p for p in trip.get("items", []) if p.get("kind") == "plan"]
-        ensure(len(plans) == 1 and plans[0]["detail"].get("place") == "Грузия"
+        ensure(len(plans) == 1 and plans[0].get("status") == "stated"
+               and plans[0]["detail"].get("place") == "Грузия"
                and plans[0]["detail"].get("timing_text") == "через неделю"
                and "Тбилиси" in plans[0]["detail"].get("note", "")
                and "Батуми" in plans[0]["detail"].get("note", ""),
