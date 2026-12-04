@@ -257,6 +257,40 @@ public final class TripActions {
         return out;
     }
 
+    /** "Until departure: 2 d 4 h" for the nearest future flight, transfer or table whose time the server
+     *  placed on the clock; "" when there is none. A statement about the saved booking, not a live status. */
+    public static String countdown(JSONObject trip, long now, boolean ru) {
+        JSONArray items = TripPresentation.array(trip, "items");
+        long best = Long.MAX_VALUE;
+        String label = "";
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null || cancelled(item)) continue;
+            JSONObject d = item.optJSONObject("detail");
+            if (d == null) continue;
+            String kind = text(item, "kind");
+            long at;
+            String name;
+            if ("flight".equals(kind)) { at = instant(d.optJSONObject("departs"), null); name = tr(ru, "До вылета", "Until departure"); }
+            else if ("transfer".equals(kind)) { at = instant(d.optJSONObject("pickup_at"), null); name = tr(ru, "До трансфера", "Until the transfer"); }
+            else if ("restaurant".equals(kind)) { at = instant(d.optJSONObject("starts"), null); name = tr(ru, "До ресторана", "Until the table"); }
+            else continue;
+            if (at > now && at < best) {
+                best = at;
+                String number = "flight".equals(kind) ? text(d, "flight_number") : "";
+                label = number.isEmpty() ? name : name + " " + number;
+            }
+        }
+        if (label.isEmpty()) return "";
+        long minutes = (best - now) / 60_000L;
+        long days = minutes / (24 * 60), hours = (minutes / 60) % 24, rest = minutes % 60;
+        String span;
+        if (days >= 2) span = days + tr(ru, " дн.", " d") + (hours > 0 ? " " + hours + tr(ru, " ч", " h") : "");
+        else if (minutes >= 60) span = (days * 24 + hours) + tr(ru, " ч", " h") + (rest > 0 ? " " + rest + tr(ru, " мин", " min") : "");
+        else span = tr(ru, "меньше часа", "less than an hour");
+        return label + ": " + span;
+    }
+
     /** A short plain-text itinerary for a messenger. Booking references and guest names are left out. */
     public static String summary(String label, JSONObject trip, boolean ru) {
         StringBuilder b = new StringBuilder();

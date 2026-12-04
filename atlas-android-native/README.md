@@ -196,3 +196,11 @@ trip deletion. Complete privacy/deployment and feature decisions before wider te
 - The open trip is refreshed silently when Atlas comes to the front (at most every 5 minutes, no progress bar, offline changes nothing), so a second phone sees the same trip without a manual refresh.
 - Russian display of plan dates ("16 января 2027"); the server now localises its plan placeholders.
 - Type-checked against the Android framework and unit-tested here; built and linted in CI. Not run on a device.
+
+## Atlas 0.4.4 — countdown, rename, safer key sharing (source only)
+
+- Version `0.4.4`, versionCode `11`.
+- Today shows the time left until the nearest flight, transfer or table whose time the server placed on the clock (`TripActions.countdown`); it is derived from the saved booking and labelled as such.
+- Settings → Rename: the trip name is local to the phone.
+- A trip key shared from another app must be the whole message, and the restore dialog says where it came from.
+- A copied key is cleared from the clipboard after a minute; calendar entries are offered only for times with a known zone; reminders top themselves up after one fires and are not touched before trips are read.

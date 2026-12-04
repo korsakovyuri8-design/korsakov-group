@@ -2,7 +2,8 @@
 """Minimal, rollback-safe nginx proxy additions for Atlas Native 0.4.0.
 
 Default is read-only (--check). --apply changes only the Atlas HTTPS nginx vhost
-by adding exact-match /demo/trip and /demo/import/pdf locations, after a backup.
+by adding exact-match /demo/trip, /demo/import/pdf and /demo/import/image locations,
+after a backup. A server that already carries the first two is upgraded in place by --apply.
 The backend, frontend, PostgreSQL and other nginx hosts are never modified.
 """
 import argparse
@@ -20,7 +21,7 @@ from pathlib import Path
 DOMAIN = "atlas.korsakovgroup.com"
 SNIPPET = Path("/etc/nginx/snippets/atlas-native-api-routes.conf")
 MARKER = "atlas-native-api-routes-managed-20261204"
-SNIPPET_TEXT = """# atlas-native-api-routes-managed-20261204
+SNIPPET_TEXT_V1 = """# atlas-native-api-routes-managed-20261204
 # Android client requests only; private session bearer stays in Authorization.
 location = /demo/trip {
     proxy_pass http://127.0.0.1:8091;
@@ -53,6 +54,52 @@ location = /demo/import/pdf {
     add_header Cache-Control "no-store" always;
 }
 """
+# Photo import (Atlas 0.4.2+): a larger body and a longer read, because text is recognised on the server.
+IMAGE_ROUTE_TEXT = """location = /demo/import/image {
+    client_max_body_size 8m;
+    client_body_buffer_size 8m;
+    client_body_timeout 30s;
+    proxy_pass http://127.0.0.1:8091;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header Authorization $http_authorization;
+    proxy_set_header X-Atlas-Timezone $http_x_atlas_timezone;
+    proxy_set_header Cookie "";
+    proxy_set_header Referer "";
+    proxy_set_header Connection "";
+    proxy_request_buffering off;
+    proxy_buffering off;
+    proxy_read_timeout 150s;
+    add_header Cache-Control "no-store" always;
+}
+"""
+SNIPPET_TEXT = SNIPPET_TEXT_V1 + IMAGE_ROUTE_TEXT
+IMAGE_ROUTE = "location = /demo/import/image"
+BACKUPS = Path("/root/atlas-backups")
+
+
+def upgrade_snippet():
+    """Add the photo route to a snippet this script wrote earlier; restore it if nginx objects."""
+    previous = SNIPPET.read_bytes()
+    base = BACKUPS
+    base.mkdir(parents=True, exist_ok=True, mode=0o700)
+    backup = base / ("nginx-native-routes-snippet-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + ".conf")
+    check(not backup.exists(), "Backup name collision")
+    atomic(backup, previous, 0o600)
+    print("NGINX_SNIPPET_BACKUP=" + str(backup), flush=True)
+    try:
+        atomic(SNIPPET, SNIPPET_TEXT.encode("utf-8"))
+        check(run(["nginx", "-t"]).returncode == 0, "nginx -t failed")
+        check(run(["systemctl", "reload", "nginx"]).returncode == 0, "nginx reload failed")
+        check(live_route_check(), "Native API route check failed; rolling back")
+    except Exception:
+        atomic(SNIPPET, previous)
+        run(["nginx", "-t"])
+        run(["systemctl", "reload", "nginx"])
+        print("NGINX_ROLLBACK=YES", file=sys.stderr)
+        raise
+    print("NATIVE_PHOTO_ROUTE_PUBLISHED=YES")
 
 def run(args):
     return subprocess.run(args, capture_output=True, text=True, timeout=30)
@@ -166,10 +213,21 @@ def main():
     effective=raw.stdout
     check(len(effective)<4000000,"nginx configuration unusually large")
     already=MARKER in body
-    paths=("location = /demo/trip", "location = /demo/import/pdf")
+    paths=("location = /demo/trip", "location = /demo/import/pdf", IMAGE_ROUTE)
     if already:
         check(body.count(MARKER)==1,"Multiple managed include markers")
-        check(SNIPPET.is_file() and SNIPPET.read_text()==SNIPPET_TEXT,"Managed snippet unexpectedly modified")
+        check(SNIPPET.is_file() and not SNIPPET.is_symlink(),"Managed snippet missing")
+        current=SNIPPET.read_text()
+        if current==SNIPPET_TEXT_V1:
+            # The managed snippet predates photo import. Nothing else may already define that route.
+            check(effective.count(IMAGE_ROUTE)==0,"Existing custom photo route; manual review required")
+            if args.check:
+                print("NGINX_NATIVE_API_ROUTES=PHOTO_ROUTE_MISSING")
+                print("NGINX_CONFIGURATION_UNCHANGED=YES")
+                return 0
+            upgrade_snippet()
+            return 0
+        check(current==SNIPPET_TEXT,"Managed snippet unexpectedly modified")
         print("NGINX_NATIVE_API_ROUTES=ALREADY_MANAGED")
         return 0 if live_route_check(3) else 2
     check(not any(route in effective for route in paths),

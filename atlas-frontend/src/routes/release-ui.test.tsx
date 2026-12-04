@@ -38,7 +38,7 @@ it("prepares shared text for review and never imports it automatically", async (
   history.replaceState(null, "", "/import#share_text=secret-booking"); view(<ImportPage />);
   expect(await screen.findByDisplayValue("secret-booking")).toBeInTheDocument(); expect(api.importBooking).not.toHaveBeenCalled(); expect(location.hash).toBe("");
   expect(screen.queryByText("Coming soon")).toBeNull(); expect(screen.queryByText("Connect email")).toBeNull();
-  expect(screen.getByLabelText("Добавить PDF")).toHaveAttribute("type", "file");
+  expect(screen.getByLabelText("Добавить PDF или фото")).toHaveAttribute("type", "file");
 });
 it("renders every understood segment and clears the original text after a successful import", async () => {
   api.importBooking.mockResolvedValueOnce({ ok: true, bookings: [{ title: "Flight A", kind: "flight", facts: [] }, { title: "Flight B", kind: "flight", facts: [] }] });

@@ -44,7 +44,9 @@ jobs:
           spec.loader.exec_module(m)
           assert m.SNIPPET_TEXT.count('location = /demo/trip {')==1
           assert m.SNIPPET_TEXT.count('location = /demo/import/pdf {')==1
-          assert m.SNIPPET_TEXT.count('proxy_pass http://127.0.0.1:8091;')==2
+          assert m.SNIPPET_TEXT.count('location = /demo/import/image {')==1
+          assert m.SNIPPET_TEXT.count('proxy_pass http://127.0.0.1:8091;')==3
+          assert m.SNIPPET_TEXT.startswith(m.SNIPPET_TEXT_V1) and 'client_max_body_size 8m;' in m.SNIPPET_TEXT
           assert 'proxy_set_header Authorization $http_authorization;' in m.SNIPPET_TEXT
           assert 'client_max_body_size 5m;' in m.SNIPPET_TEXT
           assert 'proxy_request_buffering off;' in m.SNIPPET_TEXT

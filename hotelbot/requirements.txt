@@ -11,3 +11,6 @@ pypdf==7.1.1
 # Text recognition for photos and scanned PDFs (needs the system `tesseract` binary).
 Pillow>=10.3
 pypdfium2>=4.30
+# opentelemetry-api 1.46.0 changed get_logger(); FastAPI 0.165's request telemetry then fails every
+# request with a TypeError. Hold the last working line until FastAPI supports the new signature.
+opentelemetry-api<1.46

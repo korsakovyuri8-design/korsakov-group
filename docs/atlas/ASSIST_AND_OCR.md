@@ -53,39 +53,24 @@ pip install -r hotelbot/requirements.txt                               # доб�
 
 Nginx: для `/demo/import/image` нужен `client_max_body_size` не меньше 8 МБ и `proxy_read_timeout` не меньше 150 с для импорта (ИИ и OCR отвечают дольше обычного разбора).
 
-## nginx: новый маршрут нужно опубликовать отдельно
+## nginx: маршрут для фото
 
-`scripts/ops/atlas-publish-native-api-routes.py` публикует только точные адреса `/demo/trip` и
-`/demo/import/pdf`. Приложение 0.4.2 дополнительно обращается к **`/demo/import/image`** (фото).
-Если в vhost нет общего правила для `/demo/`, без отдельного `location` фото получат 404, хотя backend готов.
-Скрипт публикации намеренно не изменён (он защищён маркером и самопроверкой); добавьте вручную,
-рядом с управляемым сниппетом, и проверьте `nginx -t`:
+Приложение с 0.4.2 обращается к **`/demo/import/image`**. Скрипт
+`scripts/ops/atlas-publish-native-api-routes.py` теперь публикует его вместе с `/demo/trip` и `/demo/import/pdf`:
 
-```nginx
-location = /demo/import/image {
-    client_max_body_size 8m;
-    client_body_buffer_size 8m;
-    client_body_timeout 30s;
-    proxy_pass http://127.0.0.1:8091;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_set_header X-Forwarded-For $remote_addr;
-    proxy_set_header Authorization $http_authorization;
-    proxy_set_header X-Atlas-Timezone $http_x_atlas_timezone;
-    proxy_set_header X-Atlas-Language $http_x_atlas_language;
-    proxy_set_header X-Atlas-Assist $http_x_atlas_assist;
-    proxy_set_header Cookie "";
-    proxy_set_header Referer "";
-    proxy_set_header Connection "";
-    proxy_request_buffering off;
-    proxy_buffering off;
-    proxy_read_timeout 150s;
-    add_header Cache-Control "no-store" always;
-}
+```
+python3 scripts/ops/atlas-publish-native-api-routes.py --check   # только чтение
+python3 scripts/ops/atlas-publish-native-api-routes.py --apply   # добавить маршрут
 ```
 
-Для сканированных PDF распознавание идёт через существующий `/demo/import/pdf`; его
-`proxy_read_timeout 60s` может не хватить на многостраничный скан — при таймаутах поднимите до 150s.
+- На сервере, где сниппет уже установлен прежней версией скрипта, `--check` ответит
+  `NGINX_NATIVE_API_ROUTES=PHOTO_ROUTE_MISSING`, а `--apply` допишет маршрут в сниппет,
+  сохранив копию в `/root/atlas-backups`, и откатит изменение, если `nginx -t` или проверка маршрутов не пройдут.
+- Если `location = /demo/import/image` уже написан вручную, скрипт ничего не меняет и просит проверить вручную.
+- Поведение проверено тестами с подменой nginx (`hotelbot/tests/test_atlas_nginx_photo_route.py`); на настоящем сервере не запускалось.
+
+Для сканированных PDF распознавание идёт через `/demo/import/pdf`; его `proxy_read_timeout 60s`
+может не хватить на многостраничный скан — при таймаутах поднимите до 150s вручную.
 Проверка после выкладки: `curl -s -o /dev/null -w '%{http_code} %{content_type}\n' -X POST https://atlas.korsakovgroup.com/demo/import/image`
 должен вернуть JSON-ответ (4xx), а не HTML.
 

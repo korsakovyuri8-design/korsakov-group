@@ -128,6 +128,16 @@ public final class TripActionsTest {
         assertFalse(text.contains("SECRET1"));
     }
 
+    @Test public void countdownNamesTheNearestFutureDeparture() throws Exception {
+        JSONObject trip = trip(flight("confirmed"), hotel());
+        assertEquals("До вылета DM1432: 2 дн. 4 ч", TripActions.countdown(trip, DEPARTS - 52 * HOUR, true));
+        assertEquals("Until departure DM1432: 26 h 30 min", TripActions.countdown(trip, DEPARTS - 26 * HOUR - 30 * 60_000L, false));
+        assertEquals("Until departure DM1432: less than an hour", TripActions.countdown(trip, DEPARTS - 60_000L, false));
+        assertEquals("", TripActions.countdown(trip, DEPARTS, true));
+        assertEquals("", TripActions.countdown(trip(flight("cancelled")), 0, true));
+        assertEquals("", TripActions.countdown(trip(hotel()), 0, true));
+    }
+
     @Test public void datesAreShownInRussianWithoutChangingOtherWords() {
         assertEquals("16 января 2027", TripActions.localDate("16 January 2027", true));
         assertEquals("3–9 мая", TripActions.localDate("3–9 May", true));

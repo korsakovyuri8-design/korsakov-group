@@ -694,6 +694,11 @@ public final class MainActivity extends Activity {
         String route = TripPresentation.route(trip);
         heading(route.isEmpty() ? record.label : route);
         if (!str(trip,"dates").isEmpty()) paragraph(str(trip,"dates"));
+        String countdown = TripActions.countdown(trip, System.currentTimeMillis(), ru());
+        if (!countdown.isEmpty()) {
+            add(body,text(countdown,17,INK),0,4);
+            add(body,text(tr("По сохранённой брони; изменения рейса Atlas не отслеживает.","From the saved booking; Atlas does not track flight changes."),12,MUTED),0,12);
+        }
         cacheNote(record);
         JSONObject next = trip.optJSONObject("next_item");
         if (next != null) {
@@ -1670,6 +1675,7 @@ public final class MainActivity extends Activity {
         if (record!=null) {
             section(tr("Текущая поездка","Current trip"));
             paragraph(record.label);
+            add(body,button(tr("Переименовать","Rename"),false,this::renameTrip),0,10);
             add(body,button(tr("Открыть на другом телефоне","Open on another phone"),false,this::transferTrip),0,10);
             add(body,button(tr("Удалить поездку","Delete trip"),false,this::deleteTrip),0,14);
         }
@@ -1734,6 +1740,34 @@ public final class MainActivity extends Activity {
             AtlasApi api=api();TripStore store=state.store;
             work(tr("Проверяем доступ…","Checking access…"),false,()->saveResponse(store,savedTitle,api.getTrip(session)),(s,saved)->{
                 applySaved(s,saved);s.tab=TRIP;s.notice=tr(s,"Поездка открыта и сохранена на телефоне.","Trip opened and saved on this phone.");
+            });
+        }));
+        dialog.show();
+    }
+
+    /** The name lives only on this phone; the server never sees it. */
+    private void renameTrip() {
+        final TripRecord record=current();
+        if (record==null || !canChange()) return;
+        LinearLayout fields=vertical(); fields.setPadding(dp(24),dp(8),dp(24),0);
+        final EditText name=field(tr("Название поездки","Trip name"),false);
+        name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(80)});
+        name.setText(record.label);
+        add(fields,name,0,8);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Переименовать поездку","Rename trip")).setView(fields)
+                .setNegativeButton(tr("Отмена","Cancel"),null).setPositiveButton(tr("Сохранить","Save"),null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            final String title=name.getText().toString().trim();
+            if (title.isEmpty()) {name.setError(tr("Введите название","Enter a name"));return;}
+            if (!canChange()) return;
+            dialog.dismiss();
+            final TripStore store=state.store;
+            work(tr("Сохраняем…","Saving…"),false,()->{
+                TripRecord saved=store.save(title,record.session,record.trip);
+                return new Saved(saved,store.list(),null,null);
+            },(s,saved)->{
+                s.trips=saved.records;
+                s.notice=tr(s,"Название изменено.","Trip renamed.");
             });
         }));
         dialog.show();
