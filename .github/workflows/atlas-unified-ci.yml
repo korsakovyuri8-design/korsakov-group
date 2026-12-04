@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: atlas-unified-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/atlas/fix-') }}
 
 jobs:
   backend:
@@ -28,6 +28,10 @@ jobs:
           cache-dependency-path: hotelbot/requirements.txt
       - name: Install backend test requirements
         run: python -m pip install -r hotelbot/requirements-dev.txt
+      - name: Static validation of guarded Atlas 0.4.1 cutover
+        run: |
+          python -m py_compile scripts/ops/atlas-041-guarded-cutover.py
+          python scripts/ops/atlas-041-guarded-cutover.py --self-test
       - name: Verify Android uses real API routes
         env:
           PYTHONPATH: hotelbot
