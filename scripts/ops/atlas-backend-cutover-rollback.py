@@ -255,8 +255,9 @@ def apply() -> int:
         verify_command(["systemctl", "restart", "atlas.service"], timeout=35)
         check(service_ok(STAGE_WORKDIR), "new_service_startup_failed")
         check(db_revision() == "0014_revenue_pageviews", "schema_changed_after_cutover")
-        check(health("/demo/import/pdf", method="POST",
-                     content_type="text/plain") == ("415", "application/json"),
+        pdf_status, pdf_type = health("/demo/import/pdf", method="POST",
+                                      content_type="text/plain")
+        check(pdf_status == "415" and pdf_type.startswith("application/json"),
               "pdf_api_smoke_failed")
         check(health("/demo/trip")[0] == "404", "bearer_api_smoke_failed")
         verify_command([sys.executable, str(SMOKE)], timeout=60)
@@ -306,5 +307,9 @@ if __name__ == "__main__":
     except Exception:
         # Only fixed generic error categories are surfaced; private env remains hidden.
         print("BACKEND_CUTOVER_GATE=BLOCKED")
+        # A runtime preflight failure is raised only with an explicit fixed
+        # code; never echo subprocess output, env values or live records.
+        if isinstance(sys.exc_info()[1], RuntimeError):
+            print("GATE_REASON=" + str(sys.exc_info()[1]))
         print("SERVICE_NOT_MODIFIED=YES")
         sys.exit(2)
