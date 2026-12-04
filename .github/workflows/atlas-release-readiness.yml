@@ -8,6 +8,7 @@ on:
       - scripts/ops/atlas-production-cutover-gate.py
       - scripts/ops/atlas-publish-native-api-routes.py
       - scripts/ops/atlas-live-api-smoke.py
+      - scripts/ops/atlas-backend-cutover-rollback.py
       - docs/atlas/RELEASE_PLAN_2026-12-04.md
       - docs/atlas/TESTER_BRIEF_2026-12-04.md
       - .github/workflows/atlas-release-readiness.yml
@@ -66,6 +67,34 @@ jobs:
           assert 'PDF_ROUTE=PASS' in s
           assert 'Authorization' in s and '/demo/trip' in s
           print('LIVE_SMOKE_GUARDS=PASS')
+          PY
+      - name: Validate guarded backend systemd cutover + rollback
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/ops/atlas-backend-cutover-rollback.py
+          python scripts/ops/atlas-backend-cutover-rollback.py --self-test
+          python - <<'PY'
+          import importlib.util, pathlib, unittest.mock as mock
+          p=pathlib.Path('scripts/ops/atlas-backend-cutover-rollback.py')
+          spec=importlib.util.spec_from_file_location('atlas_cutover', p)
+          m=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(m)
+          assert m.OLD_SHA != m.NEW_SHA
+          assert m.UNIT.count('ExecStart=') == 2
+          assert '/opt/atlas-stage-' in m.UNIT
+          assert 'HOTELBOT_DATABASE_URL' not in m.UNIT
+          assert 'pg_dump' in p.read_text() and 'pg_restore' in p.read_text()
+          assert 'BACKEND_CUTOVER_SUCCESS=YES' in p.read_text()
+          assert 'rollback()' in p.read_text()
+          assert 'SYNTHETIC_TRIP_RESET=PASS' not in m.UNIT
+          # Test rollback path with intercepted systemctl/filesystem calls.
+          with mock.patch.object(m.NEW_UNIT,'unlink') as deleted, \
+               mock.patch.object(m,'run') as command, \
+               mock.patch.object(m,'service_ok',return_value=True):
+              assert m.rollback()
+              deleted.assert_called_once_with(missing_ok=True)
+              assert command.call_count == 2
+          print('BACKEND_CUTOVER_ROLLBACK_SAFETY=PASS')
           PY
       - name: Guard against accidental production mutations
         run: |
