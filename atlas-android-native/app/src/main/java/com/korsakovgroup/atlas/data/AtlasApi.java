@@ -48,12 +48,19 @@ public final class AtlasApi {
         public final int status;
         public final String code;
         public final boolean outcomeUncertain;
+        /** The server could not read the document itself but offers assisted (AI) reading on request. */
+        public final boolean assistAvailable;
 
         public ApiException(int status, String code, boolean outcomeUncertain, String message) {
+            this(status, code, outcomeUncertain, false, message);
+        }
+
+        public ApiException(int status, String code, boolean outcomeUncertain, boolean assistAvailable, String message) {
             super(message);
             this.status = status;
             this.code = code;
             this.outcomeUncertain = outcomeUncertain;
+            this.assistAvailable = assistAvailable;
         }
     }
 
@@ -64,7 +71,7 @@ public final class AtlasApi {
     public Result getTrip(String session, String language) throws IOException {
         requireToken(session, language);
         return result(request("GET", "/demo/trip", null, "application/json", session,
-                language, null), session, false, language);
+                language, null, false), session, false, language);
     }
 
     public Result importText(String session, String text) throws IOException {
@@ -72,16 +79,30 @@ public final class AtlasApi {
     }
 
     public Result importText(String session, String text, String language, String timezone) throws IOException {
+        return importText(session, text, language, timezone, false);
+    }
+
+    /**
+     * {@code assist} states the traveller's explicit consent, for this one request, to send a document
+     * Atlas's own parsers cannot read to the AI model configured on the server. Never set it silently.
+     */
+    public Result importText(String session, String text, boolean assist) throws IOException {
+        return importText(session, text, defaultLanguage, defaultTimezone, assist);
+    }
+
+    public Result importText(String session, String text, String language, String timezone,
+                             boolean assist) throws IOException {
         requireOptionalToken(session, language);
         if (!WireRules.validText(text)) throw error(400, "invalid_text", false, language);
         try {
             JSONObject payload = new JSONObject().put("text", text);
             if (session != null) payload.put("session", session);
             if (WireRules.validTimezone(timezone)) payload.put("client_timezone", timezone);
+            if (assist) payload.put("assist", true);
             byte[] body = payload.toString().getBytes(StandardCharsets.UTF_8);
             if (body.length > WireRules.MAX_TEXT_BYTES + 4096) throw error(413, "text_too_large", false, language);
             return result(request("POST", "/demo/import", body, "application/json; charset=utf-8",
-                    null, language, null), session, true, language);
+                    null, language, null, assist), session, true, language);
         } catch (JSONException error) {
             throw error(400, "invalid_text", false, language);
         }
@@ -92,11 +113,30 @@ public final class AtlasApi {
     }
 
     public Result importPdf(String session, byte[] pdf, String language, String timezone) throws IOException {
+        return importPdf(session, pdf, language, timezone, false);
+    }
+
+    public Result importPdf(String session, byte[] pdf, boolean assist) throws IOException {
+        return importPdf(session, pdf, defaultLanguage, defaultTimezone, assist);
+    }
+
+    public Result importPdf(String session, byte[] pdf, String language, String timezone,
+                            boolean assist) throws IOException {
         requireOptionalToken(session, language);
         if (pdf != null && pdf.length > WireRules.MAX_PDF_BYTES) throw error(413, "pdf_too_large", false, language);
         if (!WireRules.validPdf(pdf)) throw error(422, "pdf_invalid", false, language);
         return result(request("POST", "/demo/import/pdf", pdf, "application/pdf", session,
-                language, timezone), session, true, language);
+                language, timezone, assist), session, true, language);
+    }
+
+    /** A JPEG, PNG or WebP photo or screenshot; the server reads it with its own text recognition. */
+    public Result importImage(String session, byte[] image, boolean assist) throws IOException {
+        requireOptionalToken(session, defaultLanguage);
+        if (image != null && image.length > WireRules.MAX_IMAGE_BYTES) throw error(413, "image_too_large", false, defaultLanguage);
+        String type = WireRules.imageType(image);
+        if (type == null) throw error(422, "image_invalid", false, defaultLanguage);
+        return result(request("POST", "/demo/import/image", image, type, session,
+                defaultLanguage, defaultTimezone, assist), session, true, defaultLanguage);
     }
 
     public void deleteTrip(String session) throws IOException {
@@ -109,7 +149,7 @@ public final class AtlasApi {
             JSONObject payload = new JSONObject().put("session", session);
             JSONObject reply = request("POST", "/demo/reset",
                     payload.toString().getBytes(StandardCharsets.UTF_8),
-                    "application/json; charset=utf-8", null, language, null);
+                    "application/json; charset=utf-8", null, language, null, false);
             if (!Boolean.TRUE.equals(reply.opt("ok"))) throw error(0, "reset_unconfirmed", true, language);
         } catch (JSONException error) {
             throw error(0, "reset_unconfirmed", true, language);
@@ -147,7 +187,7 @@ public final class AtlasApi {
             JSONObject payload=new JSONObject().put("session",session).put("plan_key",planKey);
             if(field!=null)payload.put(field,value);
             return result(request("POST",route,payload.toString().getBytes(StandardCharsets.UTF_8),
-                    "application/json; charset=utf-8",session,defaultLanguage,defaultTimezone),session,false,defaultLanguage);
+                    "application/json; charset=utf-8",session,defaultLanguage,defaultTimezone,false),session,false,defaultLanguage);
         } catch(ApiException rejected) {
             if (action == PlanAction.DATE && rejected.status == 400)
                 throw error(400, "plan_date_invalid", false, defaultLanguage);
@@ -175,15 +215,21 @@ public final class AtlasApi {
             else throw error(0, "invalid_response", true, language);
             String[] dispositionValues = new String[outcomes.length()];
             String refusedCode = "unreadable";
+            boolean assistOffered = false;
             for (int i = 0; i < outcomes.length(); i++) {
                 JSONObject card = outcomes.optJSONObject(i);
                 String outcome = card == null ? "" : card.optString("outcome", "");
                 dispositionValues[i] = outcome;
                 if ("ambiguous".equals(outcome)) refusedCode = "ambiguous";
+                if ("unreadable".equals(outcome) && Boolean.TRUE.equals(card.opt("assist_available"))) assistOffered = true;
             }
             WireRules.ImportDisposition disposition = WireRules.importDisposition(dispositionValues);
             if (disposition == WireRules.ImportDisposition.INVALID) throw error(0, "invalid_response", true, language);
-            if (disposition == WireRules.ImportDisposition.REFUSED) throw error(422, refusedCode, false, language);
+            if (disposition == WireRules.ImportDisposition.REFUSED) {
+                ApiException refused = error(422, refusedCode, false, language);
+                if (!assistOffered || !"unreadable".equals(refusedCode)) throw refused;
+                throw new ApiException(422, refusedCode, false, true, refused.getMessage());
+            }
         }
         Object rawSession = envelope.opt("session");
         String session = rawSession instanceof String ? (String) rawSession : null;
@@ -199,7 +245,8 @@ public final class AtlasApi {
     }
 
     private static JSONObject request(String method, String path, byte[] body, String contentType,
-                                      String session, String language, String timezone) throws IOException {
+                                      String session, String language, String timezone,
+                                      boolean assist) throws IOException {
         HttpsURLConnection connection = null;
         boolean mutation = !"GET".equals(method);
         try {
@@ -207,7 +254,9 @@ public final class AtlasApi {
             connection = (HttpsURLConnection) new URL(ORIGIN + path).openConnection();
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(12_000);
-            connection.setReadTimeout(30_000);
+            // Text recognition and assisted reading are slower than the deterministic parsers.
+            boolean slow = assist || (body != null && !contentType.startsWith("application/json"));
+            connection.setReadTimeout(slow ? 150_000 : 30_000);
             connection.setUseCaches(false);
             connection.setRequestMethod(method);
             connection.setRequestProperty("Accept", "application/json");
@@ -218,6 +267,7 @@ public final class AtlasApi {
             connection.setRequestProperty("Referer", "");
             if (session != null) connection.setRequestProperty("Authorization", "Bearer " + session);
             if (WireRules.validTimezone(timezone)) connection.setRequestProperty("X-Atlas-Timezone", timezone);
+            if (assist && body != null && !contentType.startsWith("application/json")) connection.setRequestProperty("X-Atlas-Assist", "allow");
             if (body != null) {
                 connection.setRequestProperty("Content-Type", contentType);
                 connection.setFixedLengthStreamingMode(body.length);
@@ -240,7 +290,9 @@ public final class AtlasApi {
                         // Never echo untrusted HTML, stack traces or request bodies in an error.
                     }
                 }
-                throw error(status, code, mutation && status >= 500, language);
+                // A named refusal is the server's own statement that nothing was changed.
+                boolean named = code.startsWith("ocr_") || code.startsWith("image_") || "assist_unavailable".equals(code);
+                throw error(status, code, mutation && status >= 500 && !named, language);
             }
             if (mime == null || !mime.toLowerCase(Locale.ROOT).startsWith("application/json")) {
                 throw error(status, "invalid_response", mutation, language);
@@ -286,6 +338,11 @@ public final class AtlasApi {
                 || "pdf_no_text".equals(code) || "pdf_too_much_text".equals(code)
                 || "pdf_timeout".equals(code) || "pdf_busy".equals(code)
                 || "pdf_content_type".equals(code)
+                || "image_invalid".equals(code) || "image_too_large".equals(code)
+                || "image_content_type".equals(code) || "ocr_too_many_pages".equals(code)
+                || "ocr_no_text".equals(code) || "ocr_timeout".equals(code) || "ocr_busy".equals(code)
+                || "ocr_unavailable".equals(code) || "ocr_failed".equals(code)
+                || "assist_unavailable".equals(code)
                 || "plan_date_invalid".equals(code);
     }
 
@@ -307,6 +364,16 @@ public final class AtlasApi {
             case "pdf_timeout": message = ru ? "Не удалось обработать PDF вовремя. Вставьте текст подтверждения." : "PDF processing timed out. Paste the booking text instead."; break;
             case "pdf_invalid": case "pdf_content_type": case "pdf_too_much_text":
                 message = ru ? "Не удалось прочитать этот PDF. Вставьте текст подтверждения." : "This PDF could not be read. Paste the booking text instead."; break;
+            case "image_too_large": message = ru ? "Изображение больше 8 МБ." : "The picture exceeds the 8 MB limit."; break;
+            case "image_invalid": case "image_content_type":
+                message = ru ? "Не удалось открыть изображение. Выберите фото в формате JPEG, PNG или WebP." : "This picture could not be opened. Choose a JPEG, PNG or WebP photo."; break;
+            case "ocr_no_text": message = ru ? "На изображении не найден читаемый текст. Сделайте более чёткое фото при хорошем освещении." : "No readable text was found. Try a sharper, well-lit photo."; break;
+            case "ocr_too_many_pages": message = ru ? "В отсканированном PDF может быть не больше 10 страниц." : "A scanned PDF can have at most 10 pages."; break;
+            case "ocr_timeout": message = ru ? "Распознавание текста заняло слишком много времени. Попробуйте изображение меньше или чётче." : "Text recognition took too long. Try a smaller or sharper picture."; break;
+            case "ocr_busy": message = ru ? "Распознавание текста занято. Повторите немного позже." : "Text recognition is busy. Try again shortly."; break;
+            case "ocr_unavailable": message = ru ? "Распознавание фото и сканов сейчас недоступно на сервере. Вставьте текст подтверждения." : "Photo and scan recognition is not available on the server right now. Paste the booking text instead."; break;
+            case "ocr_failed": message = ru ? "Не удалось распознать текст в документе. Поездка не изменена." : "The text in this document could not be recognised. No trip data changed."; break;
+            case "assist_unavailable": message = ru ? "Распознавание с помощью ИИ сейчас недоступно. Поездка не изменена." : "Assisted (AI) reading is not available right now. No trip data changed."; break;
             case "invalid_response": case "redirect_refused":
                 message = ru ? "Сервис вернул неподходящий ответ. Результат не подтверждён." : "The service returned an unexpected response. The result is unconfirmed."; break;
             case "reset_unconfirmed": message = ru ? "Удаление не подтверждено. Доступ к поездке сохранён." : "Deletion was not confirmed. Access to this trip is kept."; break;

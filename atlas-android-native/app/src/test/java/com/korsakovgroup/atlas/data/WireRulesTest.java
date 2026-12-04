@@ -26,6 +26,20 @@ public final class WireRulesTest {
         byte[] large = new byte[WireRules.MAX_PDF_BYTES + 1];
         System.arraycopy("%PDF-".getBytes(StandardCharsets.US_ASCII), 0, large, 0, 5);
         check(!WireRules.validPdf(large), "PDF bound");
+        byte[] jpeg = new byte[64]; jpeg[0] = (byte) 0xff; jpeg[1] = (byte) 0xd8; jpeg[2] = (byte) 0xff;
+        check("image/jpeg".equals(WireRules.imageType(jpeg)), "JPEG magic checked");
+        byte[] png = new byte[64];
+        System.arraycopy(new byte[]{(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, 0, png, 0, 8);
+        check("image/png".equals(WireRules.imageType(png)), "PNG magic checked");
+        byte[] webp = new byte[64];
+        System.arraycopy("RIFF".getBytes(StandardCharsets.US_ASCII), 0, webp, 0, 4);
+        System.arraycopy("WEBP".getBytes(StandardCharsets.US_ASCII), 0, webp, 8, 4);
+        check("image/webp".equals(WireRules.imageType(webp)), "WebP magic checked");
+        check(WireRules.imageType("GIF89a-not-accepted".getBytes(StandardCharsets.US_ASCII)) == null, "Other pictures refused");
+        check(WireRules.imageType("%PDF-1.7 is not a picture".getBytes(StandardCharsets.US_ASCII)) == null, "A PDF is not a picture");
+        check(WireRules.imageType(null) == null && WireRules.imageType(new byte[3]) == null, "Short input refused");
+        byte[] hugeJpeg = new byte[WireRules.MAX_IMAGE_BYTES + 1]; hugeJpeg[0] = (byte) 0xff; hugeJpeg[1] = (byte) 0xd8; hugeJpeg[2] = (byte) 0xff;
+        check(WireRules.imageType(hugeJpeg) == null, "Picture bound");
         check(WireRules.successfulImportOutcome("new") && WireRules.successfulImportOutcome("updated")
                 && WireRules.successfulImportOutcome("already_known"), "Known successful outcomes");
         check(!WireRules.successfulImportOutcome("unreadable") && !WireRules.successfulImportOutcome("ambiguous")

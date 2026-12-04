@@ -20,7 +20,7 @@ def main():
     assert not any(x in client_source + native_source for x in
                    ("android.webkit.WebView", "TrustedWebActivity", "CustomTabsIntent"))
     declared = set(re.findall(r'"(/demo/[^"]+)"', client_source))
-    required = {"/demo/trip", "/demo/import", "/demo/import/pdf", "/demo/reset",
+    required = {"/demo/trip", "/demo/import", "/demo/import/pdf", "/demo/import/image", "/demo/reset",
                 "/demo/plan/role", "/demo/plan/date", "/demo/plan/stay-intent",
                 "/demo/plan/origin", "/demo/plan/arrival-time",
                 "/demo/plan/route", "/demo/plan/mobility"}

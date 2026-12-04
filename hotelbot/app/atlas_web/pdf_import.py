@@ -16,7 +16,7 @@ MESSAGES = {
     "pdf_too_large": (413, "The PDF is too large (limit 5 MB)."),
     "pdf_too_many_pages": (413, "The PDF has too many pages (limit 20)."),
     "pdf_encrypted": (422, "Password-protected PDFs are not supported. Paste the booking text instead."),
-    "pdf_no_text": (422, "This PDF has no readable text. Scans and photos need text recognition first."),
+    "pdf_no_text": (422, "This PDF has no readable text."),
     "pdf_too_much_text": (413, "The PDF contains too much text (limit 150 KB)."),
     "pdf_timeout": (422, "PDF processing took too long. Paste the booking text instead."),
     "pdf_busy": (503, "PDF processing is busy. Please try again shortly."),

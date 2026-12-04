@@ -29,8 +29,9 @@ class AnthropicProvider:
             "system": system,
             "messages": _merge_consecutive(messages),
             "max_tokens": max_tokens or self.max_tokens,
-            "temperature": temperature,
         }
+        # Current Claude models reject non-default sampling parameters with HTTP 400,
+        # so `temperature` is accepted for interface compatibility and not sent.
         try:
             resp = self._client.post(self._url, json=payload, headers=self._headers)
         except httpx.HTTPError as exc:
@@ -38,7 +39,10 @@ class AnthropicProvider:
         if resp.status_code != 200:
             raise LLMError(f"anthropic HTTP {resp.status_code}")
         try:
-            blocks = resp.json()["content"]
+            body = resp.json()
+            if body.get("stop_reason") in ("refusal", "max_tokens"):
+                raise LLMError(f"anthropic stopped: {body['stop_reason']}")
+            blocks = body["content"]
             text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             raise LLMError("anthropic malformed response") from exc

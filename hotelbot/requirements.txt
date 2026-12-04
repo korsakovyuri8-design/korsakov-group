@@ -8,3 +8,6 @@ httpx>=0.27
 PyYAML>=6.0
 alembic>=1.13
 pypdf==7.1.1
+# Text recognition for photos and scanned PDFs (needs the system `tesseract` binary).
+Pillow>=10.3
+pypdfium2>=4.30

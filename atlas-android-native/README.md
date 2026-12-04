@@ -159,3 +159,17 @@ trip deletion. Complete privacy/deployment and feature decisions before wider te
 - Production backend must first accept the 0.4.0 ISO date contract (YYYY-MM-DD). The old installed app is not repaired until the updated backend is deployed.
 - New Google Play binary requires code 8 signed using the **existing** upload key. CI artifacts are unsigned; do not submit those to Play.
 - No actual Play release or server deployment is implied by this source change.
+
+## After 0.4.1 — photos, scans and assisted reading (source only)
+
+- Import accepts JPEG, PNG and WebP photos or screenshots, from the file picker and from Android Share, next to text and PDF.
+  A photo is downscaled, turned upright and re-encoded as JPEG on the phone, so EXIF data such as location is not uploaded.
+- New request: POST `/demo/import/image`, raw picture, optional Bearer, `X-Atlas-Timezone` and `X-Atlas-Assist`.
+  Text recognition runs on the Atlas server; scanned PDFs use the existing PDF request.
+- When the server cannot read a document and reports `assist_available`, the Import screen offers "Read with AI".
+  Nothing is sent to a model without that tap and a confirmation dialog; the consent applies to one upload.
+- Results read from pixels or with AI are labelled, and the traveller is asked to check dates, times and codes.
+- Import requests wait up to 150 seconds. Still no new permission, service, receiver or runtime dependency.
+- Statements above that photos and scans are not recognised describe the released 0.4.1 binary, not this source.
+- Not built or run on a device here. Details and open decisions: `docs/atlas/ASSIST_AND_OCR.md`.
+

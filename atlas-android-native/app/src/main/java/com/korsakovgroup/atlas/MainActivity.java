@@ -9,10 +9,14 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -74,6 +78,9 @@ public final class MainActivity extends Activity {
     private static final int ERROR = Color.rgb(145, 52, 42);
     private static final int PDF_REQUEST = 401;
     private static final int MAX_PDF = 5 * 1024 * 1024;
+    private static final int MAX_IMAGE = 8 * 1024 * 1024;
+    private static final int MAX_IMAGE_SIDE = 3200;
+    private static final String[] DOCUMENT_TYPES = {"application/pdf", "image/jpeg", "image/png", "image/webp"};
     private static final int MAX_TEXT_CHARS = 150 * 1024;
     private static final int TODAY = 0, TRIP = 1, IMPORT = 2, SETTINGS = 3, EXPLORE = 4;
     private static State processState;
@@ -103,6 +110,10 @@ public final class MainActivity extends Activity {
         String newTripLabel = "";
         Uri pdfUri;
         String pdfName = "";
+        boolean pdfIsImage;        // the selected document is a photo or screenshot, not a PDF
+        boolean assistOffer;       // the server could not read the current draft and offers AI reading
+        boolean assistForDocument; // ...and that draft is the selected file rather than the pasted text
+        boolean lastImportDocument;
         int tab;
         boolean loaded;
         boolean busy;
@@ -128,7 +139,9 @@ public final class MainActivity extends Activity {
     private static final class Incoming {
         final String text;
         final Uri pdf;
-        Incoming(String text, Uri pdf) { this.text = text; this.pdf = pdf; }
+        final boolean image;
+        Incoming(String text, Uri pdf) { this(text, pdf, false); }
+        Incoming(String text, Uri pdf, boolean image) { this.text = text; this.pdf = pdf; this.image = image; }
     }
 
     private static final class PendingSave {
@@ -284,6 +297,12 @@ public final class MainActivity extends Activity {
                             s.notice = tr(s, "Не удалось подтвердить результат отправки. Сервер мог принять документ. Если это существующая поездка, сначала обновите её.",
                                     "The upload result could not be confirmed. The server may have received the document. Refresh an existing trip before trying again.");
                         }
+                    } else if (mutation && error instanceof AtlasApi.ApiException && ((AtlasApi.ApiException) error).assistAvailable) {
+                        s.assistOffer = true;
+                        s.assistForDocument = s.lastImportDocument;
+                        s.noticeError = false;
+                        s.notice = tr(s, "Atlas не узнал формат этого документа. Поездка не изменена. Ниже можно распознать его с помощью ИИ.",
+                                "Atlas does not know this document's format. No trip data changed. You can read it with AI below.");
                     } else {
                         s.notice = errorMessage(s, error);
                     }
@@ -296,9 +315,12 @@ public final class MainActivity extends Activity {
     private static String errorMessage(State s, Exception error) {
         if ("pdf_too_large".equals(error.getMessage())) return tr(s, "PDF превышает 5 МБ. Выберите файл меньшего размера.", "This PDF is larger than 5 MB. Choose a smaller file.");
         if ("not_a_pdf".equals(error.getMessage())) return tr(s, "В выбранном файле нет корректного заголовка PDF. Выберите исходный PDF подтверждения.", "This file does not have a valid PDF header. Choose the original PDF confirmation.");
-        if ("document_permission_expired".equals(error.getMessage()) || "document_unavailable".equals(error.getMessage())) return tr(s, "Доступ к файлу потерян. Выберите PDF ещё раз.", "Access to this file was lost. Select the PDF again.");
+        if ("image_too_large".equals(error.getMessage()) && !(error instanceof AtlasApi.ApiException)) return tr(s, "Фото слишком большое даже после сжатия. Обрежьте его до области с бронированием.", "This photo is too large even after compression. Crop it to the booking.");
+        if ("image_unreadable".equals(error.getMessage())) return tr(s, "Не удалось открыть изображение. Выберите фото в формате JPEG, PNG или WebP.", "This picture could not be opened. Choose a JPEG, PNG or WebP photo.");
+        if ("document_permission_expired".equals(error.getMessage()) || "document_unavailable".equals(error.getMessage())) return tr(s, "Доступ к файлу потерян. Выберите файл ещё раз.", "Access to this file was lost. Select the file again.");
         if (error instanceof AtlasApi.ApiException) {
             AtlasApi.ApiException e = (AtlasApi.ApiException) error;
+            if (e.code != null && (e.code.startsWith("ocr_") || e.code.startsWith("image_") || "assist_unavailable".equals(e.code))) return e.getMessage();
             if ("plan_date_invalid".equals(e.code)) {
                 return tr(s, "Не удалось сохранить дату. Выберите корректный день в календаре.",
                         "The date could not be saved. Choose a valid day in the calendar.");
@@ -311,10 +333,10 @@ public final class MainActivity extends Activity {
             if (e.status == 429) return tr(s, "Слишком много запросов. Подождите и повторите попытку.", "Too many requests. Wait a little before trying again.");
             if ("unreadable".equals(e.code) || "ambiguous".equals(e.code) || "import_unreadable".equals(e.code)
                     || "import_ambiguous".equals(e.code) || e.status == 422) {
-                return tr(s, "Не удалось однозначно прочитать бронирование. Проверьте даты, маршрут и полный текст подтверждения. Скан PDF без текстового слоя не поддерживается.",
-                        "This booking could not be read unambiguously. Check the dates, route and full confirmation text. Scanned PDFs without a text layer are not supported.");
+                return tr(s, "Не удалось однозначно прочитать бронирование. Проверьте даты, маршрут и полный текст подтверждения. Для фото и сканов нужен чёткий, читаемый текст.",
+                        "This booking could not be read unambiguously. Check the dates, route and full confirmation text. Photos and scans need sharp, readable text.");
             }
-            if (e.status == 400 || e.status == 415) return tr(s, "Проверьте документ или ключ доступа. Поддерживаются текст и PDF с текстовым слоем.", "Check the document or access key. Text and PDFs with a text layer are supported.");
+            if (e.status == 400 || e.status == 415) return tr(s, "Проверьте документ или ключ доступа. Поддерживаются текст, PDF и фото (JPEG, PNG, WebP).", "Check the document or access key. Text, PDFs and photos (JPEG, PNG, WebP) are supported.");
             if (e.status >= 500) return tr(s, "Сервер Atlas временно недоступен. Сохранённые поездки доступны на телефоне.", "Atlas is temporarily unavailable. Saved trips remain available on this phone.");
         }
         return tr(s, "Не удалось завершить операцию. Проверьте подключение и свободное место на телефоне. Сохранённые поездки не удалены.",
@@ -378,7 +400,7 @@ public final class MainActivity extends Activity {
         work(tr("Сохраняем на телефон…", "Saving to this phone…"), false,
                 () -> saveResponse(store, pending.label, pending.result), (s, saved) -> {
                     applySaved(s, saved);
-                    s.importText = ""; s.pdfUri = null; s.pdfName = "";
+                    s.importText = ""; s.pdfUri = null; s.pdfName = ""; s.pdfIsImage = false; s.assistOffer = false;
                     s.tab = TRIP;
                     s.notice = tr(s, "Поездка сохранена.", "Trip saved.");
                 });
@@ -1009,28 +1031,41 @@ public final class MainActivity extends Activity {
         input.setMinLines(6); input.setMaxLines(12);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(MAX_TEXT_CHARS)});
         input.setText(state.importText);
-        watch(input,value -> state.importText=value);
+        watch(input,value -> { if (!value.equals(state.importText) && state.assistOffer && !state.assistForDocument) state.assistOffer=false; state.importText=value; });
         add(body,input,0,14);
-        add(body,button(tr("Импортировать текст", "Import text"),true,() -> confirmImport(false)),0,20);
+        add(body,button(tr("Импортировать текст", "Import text"),true,() -> confirmImport(false,false)),0,20);
+        if (state.assistOffer && !state.assistForDocument && !state.importText.trim().isEmpty()) addAssistOffer(false);
         LinearLayout pdf=card();
-        add(pdf,serif(tr("Или загрузите PDF", "Or choose a PDF"),23),0,8);
-        add(pdf,text(tr("До 5 МБ, до 20 страниц. Нужен текстовый слой; фотографии и сканы пока не распознаются.",
-                "Up to 5 MB and 20 pages. A text layer is required; photos and scans are not recognised yet."),14,MUTED),0,12);
+        add(pdf,serif(tr("Или выберите PDF или фото", "Or choose a PDF or photo"),23),0,8);
+        add(pdf,text(tr("PDF: до 5 МБ и 20 страниц (скан — до 10). Фото и скриншоты: JPEG, PNG, WebP. Текст на фото и сканах распознаётся на сервере Atlas; проверьте результат после импорта.",
+                "PDF: up to 5 MB and 20 pages (10 for a scan). Photos and screenshots: JPEG, PNG, WebP. Text in photos and scans is recognised on the Atlas server; check the result after import."),14,MUTED),0,12);
         if (state.pdfUri!=null) {
-            add(pdf,text(state.pdfName.isEmpty()?tr("Выбран PDF", "PDF selected"):state.pdfName,15,INK),0,10);
-            add(pdf,button(tr("Импортировать PDF", "Import PDF"),true,() -> confirmImport(true)),0,8);
+            add(pdf,text(state.pdfName.isEmpty()?tr("Файл выбран", "File selected"):state.pdfName,15,INK),0,10);
+            add(pdf,button(state.pdfIsImage?tr("Импортировать фото", "Import photo"):tr("Импортировать PDF", "Import PDF"),true,() -> confirmImport(true,false)),0,8);
         }
-        add(pdf,button(tr("Выбрать PDF", "Choose PDF"),false,this::choosePdf),0,0);
+        add(pdf,button(tr("Выбрать PDF или фото", "Choose a PDF or photo"),false,this::choosePdf),0,0);
         add(body,pdf,0,18);
-        paragraph(tr("Выбранный текст или PDF отправляется на сервер Atlas только после вашего подтверждения. Само приложение не читает почту и другие файлы.",
-                "The selected text or PDF is sent to Atlas only after you confirm. This app does not read your mailbox or other files."));
+        if (state.pdfUri!=null && state.assistOffer && state.assistForDocument) addAssistOffer(true);
+        paragraph(tr("Выбранный текст, PDF или фото отправляется на сервер Atlas только после вашего подтверждения. Фото перед отправкой уменьшается и сохраняется заново без геометок и других метаданных. Само приложение не читает почту и другие файлы.",
+                "The selected text, PDF or photo is sent to Atlas only after you confirm. A photo is downscaled and re-encoded first, without location tags or other metadata. This app does not read your mailbox or other files."));
+    }
+
+    /** Shown only after the server refused the current draft and said assisted reading is possible. */
+    private void addAssistOffer(boolean document) {
+        LinearLayout offer=card();
+        add(offer,serif(tr("Распознать с помощью ИИ", "Read it with AI"),21),0,8);
+        add(offer,text(tr("Atlas не узнал формат. Можно один раз отправить этот документ ИИ-модели, подключённой к серверу Atlas. В поездку попадёт только то, что буквально есть в документе; сам документ Atlas не сохраняет.",
+                "Atlas does not know this format. You can send this document once to the AI model connected to the Atlas server. Only what the document literally states is added to the trip; Atlas does not keep the document."),14,MUTED),0,12);
+        add(offer,button(tr("Распознать с ИИ", "Read with AI"),true,() -> confirmImport(document,true)),0,0);
+        add(body,offer,0,18);
     }
 
     private void choosePdf() {
         if (!canChange()) return;
         Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("application/pdf");
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, DOCUMENT_TYPES);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try { startActivityForResult(intent,PDF_REQUEST); }
         catch (ActivityNotFoundException error) { notice(tr("На устройстве не найден выбор файлов.","No file picker is available on this device."),true); }
@@ -1041,21 +1076,26 @@ public final class MainActivity extends Activity {
         if (requestCode!=PDF_REQUEST || resultCode!=RESULT_OK || data==null || data.getData()==null) return;
         Uri uri=data.getData();
         if (!"content".equalsIgnoreCase(uri.getScheme())) {
-            notice(tr("Выберите PDF через системный список файлов.","Choose a PDF using the system file picker."),true);
+            notice(tr("Выберите файл через системный список файлов.","Choose a file using the system file picker."),true);
             return;
         }
-        setPdf(uri);
+        String type=null;
+        try { type=getContentResolver().getType(uri); } catch (RuntimeException ignored) { /* decided again from the bytes */ }
+        setPdf(uri,type!=null && type.startsWith("image/"));
     }
 
-    private void setPdf(Uri uri) {
+    private void setPdf(Uri uri,boolean image) {
         if (state.busy || state.pendingSave!=null) return;
         state.pdfUri=uri;
-        state.pdfName=tr("PDF выбран", "PDF selected");
+        state.pdfIsImage=image;
+        state.assistOffer=false;
+        state.pdfName=tr("Файл выбран", "File selected");
         state.tab=IMPORT;
         Context app=getApplicationContext();
         work(tr("Читаем название файла…", "Reading file name…"),false,() -> documentName(app,uri),(s,name) -> {
             s.pdfName=name;
-            s.notice=tr(s,"PDF выбран. Нажмите «Импортировать PDF», чтобы отправить его в Atlas.","PDF selected. Tap Import PDF to send it to Atlas.");
+            s.notice=s.pdfIsImage?tr(s,"Фото выбрано. Нажмите «Импортировать фото», чтобы отправить его в Atlas.","Photo selected. Tap Import photo to send it to Atlas."):
+                    tr(s,"PDF выбран. Нажмите «Импортировать PDF», чтобы отправить его в Atlas.","PDF selected. Tap Import PDF to send it to Atlas.");
         });
     }
 
@@ -1066,7 +1106,61 @@ public final class MainActivity extends Activity {
                 if (value!=null) return value.replaceAll("[\\r\\n\\t]"," ").substring(0,Math.min(value.length(),120));
             }
         } catch (RuntimeException ignored) { /* An untrusted provider cannot prevent the import screen opening. */ }
-        return "PDF";
+        return "";
+    }
+
+    /**
+     * A photo ready for upload: bounded in size, upright, and re-encoded as JPEG. Re-encoding drops
+     * EXIF data (location, device), so only the pixels the traveller chose leave the phone.
+     */
+    private static byte[] readImage(Context context,Uri uri) throws IOException {
+        if (uri==null || !"content".equalsIgnoreCase(uri.getScheme())) throw new IOException("invalid_document_uri");
+        Bitmap bitmap=null, upright=null;
+        try {
+            BitmapFactory.Options bounds=new BitmapFactory.Options();
+            bounds.inJustDecodeBounds=true;
+            try (InputStream stream=context.getContentResolver().openInputStream(uri)) {
+                if (stream==null) throw new IOException("document_unavailable");
+                BitmapFactory.decodeStream(stream,null,bounds);
+            }
+            if (bounds.outWidth<=0 || bounds.outHeight<=0 || (long) bounds.outWidth*bounds.outHeight>200_000_000L) throw new IOException("image_unreadable");
+            BitmapFactory.Options options=new BitmapFactory.Options();
+            options.inSampleSize=1;
+            while (Math.max(bounds.outWidth,bounds.outHeight)/options.inSampleSize>MAX_IMAGE_SIDE) options.inSampleSize*=2;
+            try (InputStream stream=context.getContentResolver().openInputStream(uri)) {
+                if (stream==null) throw new IOException("document_unavailable");
+                bitmap=BitmapFactory.decodeStream(stream,null,options);
+            }
+            if (bitmap==null) throw new IOException("image_unreadable");
+            int degrees=0;
+            try (InputStream stream=context.getContentResolver().openInputStream(uri)) {
+                if (stream!=null) {
+                    int orientation=new ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION,ExifInterface.ORIENTATION_NORMAL);
+                    if (orientation==ExifInterface.ORIENTATION_ROTATE_90) degrees=90;
+                    else if (orientation==ExifInterface.ORIENTATION_ROTATE_180) degrees=180;
+                    else if (orientation==ExifInterface.ORIENTATION_ROTATE_270) degrees=270;
+                }
+            } catch (IOException | RuntimeException ignored) { /* no orientation tag: keep the picture as decoded */ }
+            upright=bitmap;
+            if (degrees!=0) {
+                Matrix matrix=new Matrix();
+                matrix.postRotate(degrees);
+                upright=Bitmap.createBitmap(bitmap,0,0,bitmap.getWidth(),bitmap.getHeight(),matrix,true);
+            }
+            for (int quality : new int[]{90,75,60}) {
+                ByteArrayOutputStream output=new ByteArrayOutputStream();
+                if (!upright.compress(Bitmap.CompressFormat.JPEG,quality,output)) throw new IOException("image_unreadable");
+                if (output.size()<=MAX_IMAGE) return output.toByteArray();
+            }
+            throw new IOException("image_too_large");
+        } catch (SecurityException error) {
+            throw new IOException("document_permission_expired",error);
+        } catch (OutOfMemoryError | RuntimeException error) {
+            throw new IOException("image_unreadable");
+        } finally {
+            if (upright!=null && upright!=bitmap) upright.recycle();
+            if (bitmap!=null) bitmap.recycle();
+        }
     }
 
     private static byte[] readPdf(Context context,Uri uri) throws IOException {
@@ -1085,7 +1179,7 @@ public final class MainActivity extends Activity {
         } catch (SecurityException error) { throw new IOException("document_permission_expired",error); }
     }
 
-    private void confirmImport(boolean pdf) {
+    private void confirmImport(boolean pdf,boolean assist) {
         if (!canChange()) return;
         if (pdf && state.pdfUri==null) { choosePdf(); return; }
         if (!pdf && state.importText.trim().isEmpty()) {
@@ -1100,19 +1194,30 @@ public final class MainActivity extends Activity {
             AlertDialog.Builder warning=new AlertDialog.Builder(this).setTitle(tr("Результат не подтверждён","Result not confirmed")).setMessage(message)
                     .setNegativeButton(tr("Отмена","Cancel"),null);
             if (trip!=null) warning.setPositiveButton(tr("Обновить","Refresh"),(d,w)->refreshTrip());
-            else warning.setPositiveButton(tr("Продолжить","Continue"),(d,w)->{state.uncertainImport=false;confirmImport(pdf);});
+            else warning.setPositiveButton(tr("Продолжить","Continue"),(d,w)->{state.uncertainImport=false;confirmImport(pdf,assist);});
             warning.show(); return;
         }
         TripRecord target=current();
         String destination=target==null?tr("новую поездку","a new trip"):target.label;
-        String message=tr("Отправить ","Send ")+(pdf?tr("выбранный PDF","the selected PDF"):tr("вставленный текст","the pasted text"))+
+        String what=!pdf?tr("вставленный текст","the pasted text"):state.pdfIsImage?tr("выбранное фото","the selected photo"):tr("выбранный PDF","the selected PDF");
+        String message=tr("Отправить ","Send ")+what+
                 tr(" на сервер Atlas и добавить бронирования в "," to Atlas and add bookings to ")+destination+"?";
-        new AlertDialog.Builder(this).setTitle(tr("Импорт бронирования","Import booking")).setMessage(message)
+        if (assist) message+=tr("\n\nДокумент будет один раз передан ИИ-модели, подключённой к серверу Atlas, чтобы разобрать незнакомый формат. Проверьте результат после импорта.",
+                "\n\nThe document will be passed once to the AI model connected to the Atlas server to read the unfamiliar format. Check the result after import.");
+        new AlertDialog.Builder(this).setTitle(assist?tr("Распознать с помощью ИИ","Read with AI"):tr("Импорт бронирования","Import booking")).setMessage(message)
                 .setNegativeButton(tr("Отмена","Cancel"),null)
-                .setPositiveButton(tr("Отправить","Send"),(d,w)->performImport(pdf)).show();
+                .setPositiveButton(tr("Отправить","Send"),(d,w)->performImport(pdf,assist)).show();
     }
 
-    private void performImport(boolean pdf) {
+    private static boolean flagged(JSONArray outcomes,String key) {
+        for (int i=0;outcomes!=null && i<outcomes.length();i++) {
+            JSONObject card=outcomes.optJSONObject(i);
+            if (card!=null && Boolean.TRUE.equals(card.opt(key))) return true;
+        }
+        return false;
+    }
+
+    private void performImport(boolean pdf,boolean assist) {
         if (!canChange()) return;
         TripRecord target=current();
         String session=target==null?null:target.session;
@@ -1121,20 +1226,28 @@ public final class MainActivity extends Activity {
         final String savedLabel=label;
         final String input=state.importText;
         final Uri uri=state.pdfUri;
+        final boolean image=pdf && state.pdfIsImage;
+        state.lastImportDocument=pdf;
+        state.assistOffer=false;
         final AtlasApi api=api();
         final TripStore store=state.store;
         final Context app=getApplicationContext();
         state.uncertainSession=session;
-        work(tr("Распознаём бронирование…","Reading your booking…"),true,()->{
-            AtlasApi.Result result=pdf?api.importPdf(session,readPdf(app,uri)):api.importText(session,input);
+        String progress=assist?tr("Распознаём с помощью ИИ… это может занять до двух минут.","Reading with AI… this can take up to two minutes."):
+                image?tr("Распознаём текст на фото…","Recognising the text in your photo…"):tr("Распознаём бронирование…","Reading your booking…");
+        work(progress,true,()->{
+            AtlasApi.Result result=image?api.importImage(session,readImage(app,uri),assist):
+                    pdf?api.importPdf(session,readPdf(app,uri),assist):api.importText(session,input,assist);
             return saveResponse(store,savedLabel,result);
         },(s,saved)->{
             applySaved(s,saved);
-            s.importText="";s.pdfUri=null;s.pdfName="";s.newTripLabel="";
+            s.importText="";s.pdfUri=null;s.pdfName="";s.pdfIsImage=false;s.assistOffer=false;s.newTripLabel="";
             s.tab=TRIP;
             int count=saved.outcomes==null?0:saved.outcomes.length();
             s.notice=tr(s,"Подтверждение обработано. Результат сохранён на телефоне.","Confirmation processed. The result is saved on this phone.")+
                     (count>1?tr(s," Записей: "," Entries: ")+count:"");
+            if (flagged(saved.outcomes,"assisted")) s.notice+=tr(s," Документ разобран с помощью ИИ: проверьте даты, время, номера рейсов и коды брони."," This document was read with AI: check the dates, times, flight numbers and booking codes.");
+            else if (flagged(saved.outcomes,"recognised")) s.notice+=tr(s," Текст распознан с изображения: проверьте даты, время и коды брони."," The text was recognised from a picture: check the dates, times and booking codes.");
         });
     }
 
@@ -1147,12 +1260,12 @@ public final class MainActivity extends Activity {
                 CharSequence text=intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
                 if (text!=null && text.length()>0 && text.length()<=MAX_TEXT_CHARS) incoming=new Incoming(text.toString(),null);
                 else if (text!=null) notice(tr("Этот текст слишком длинный. Выберите часть с подтверждением бронирования.","This text is too long. Select the booking confirmation section."),true);
-            } else if ("application/pdf".equals(type)) {
+            } else if ("application/pdf".equals(type) || "image/jpeg".equals(type) || "image/png".equals(type) || "image/webp".equals(type)) {
                 Uri uri;
                 if (Build.VERSION.SDK_INT>=33) uri=intent.getParcelableExtra(Intent.EXTRA_STREAM,Uri.class);
                 else uri=intent.getParcelableExtra(Intent.EXTRA_STREAM);
                 if (uri==null && intent.getClipData()!=null && intent.getClipData().getItemCount()==1) uri=intent.getClipData().getItemAt(0).getUri();
-                if (uri!=null && "content".equalsIgnoreCase(uri.getScheme())) incoming=new Incoming(null,uri);
+                if (uri!=null && "content".equalsIgnoreCase(uri.getScheme())) incoming=new Incoming(null,uri,type.startsWith("image/"));
             }
             setIntent(new Intent(Intent.ACTION_MAIN));
             if (incoming!=null) {
@@ -1171,17 +1284,17 @@ public final class MainActivity extends Activity {
         }
         Runnable apply=()->{
             state.tab=IMPORT;
-            if (incoming.pdf!=null) {state.importText="";setPdf(incoming.pdf);}
+            if (incoming.pdf!=null) {state.importText="";setPdf(incoming.pdf,incoming.image);}
             else {
-                state.pdfUri=null;state.pdfName="";state.importText=incoming.text;
+                state.pdfUri=null;state.pdfName="";state.pdfIsImage=false;state.assistOffer=false;state.importText=incoming.text;
                 state.notice=tr("Текст подготовлен. Проверьте поездку и подтвердите отправку.","Text is ready. Check the destination trip and confirm the upload.");
                 state.noticeError=false;redraw();
             }
         };
         if (!state.importText.trim().isEmpty() || state.pdfUri!=null) {
             new AlertDialog.Builder(this).setTitle(tr("Заменить черновик импорта?","Replace the import draft?"))
-                    .setMessage(tr("В Atlas уже подготовлен текст или PDF. Новый документ заменит его; ничего не будет отправлено автоматически.",
-                            "Atlas already has a text or PDF ready. The new document will replace it; nothing is sent automatically."))
+                    .setMessage(tr("В Atlas уже подготовлен текст или файл. Новый документ заменит его; ничего не будет отправлено автоматически.",
+                            "Atlas already has a text or file ready. The new document will replace it; nothing is sent automatically."))
                     .setNegativeButton(tr("Отмена","Cancel"),null)
                     .setPositiveButton(tr("Заменить","Replace"),(d,w)->apply.run()).show();
         } else apply.run();

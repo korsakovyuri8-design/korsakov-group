@@ -187,14 +187,32 @@ def test_the_session_token_is_random_and_holds_no_personal_data(client):
     assert a != b and "Ana" not in a and "DMX7Q2" not in a
 
 
-def test_the_service_never_imports_an_llm_or_an_http_client():
+def test_only_consented_assisted_reading_may_reach_a_model_and_nothing_imports_an_http_client():
+    """A model is reachable from Atlas Web through assist.py alone (app.py only wires it in), it is
+    off unless the operator enables it, and it is asked only with the traveller's per-request consent
+    (tests/test_atlas_assist_ocr.py). No module here talks HTTP itself."""
     import ast
 
+    allowed_llm = {"assist.py", "app.py"}
     for f in (ROOT / "app" / "atlas_web").rglob("*.py"):
         tree = ast.parse(f.read_text())
         mods = [n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module] + \
                [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names]
-        assert not [m for m in mods if m.startswith(("app.llm", "httpx", "requests", "urllib"))], f
+        assert not [m for m in mods if m.startswith(("httpx", "requests", "urllib"))], f
+        if f.name not in allowed_llm:
+            assert not [m for m in mods if m.startswith("app.llm")], f
+
+
+def test_assisted_reading_is_off_by_default(monkeypatch):
+    from app.atlas_web import app as atlas_app
+    from app.config import Settings
+
+    monkeypatch.setattr(atlas_app, "get_settings", lambda: Settings(_env_file=None))
+    assert atlas_app._assist_model() is None
+    monkeypatch.setattr(atlas_app, "get_settings",
+                        lambda: Settings(_env_file=None, llm_provider="anthropic", llm_model="m",
+                                         anthropic_api_key="k"))
+    assert atlas_app._assist_model() is None          # a configured provider alone does not enable it
 
 
 # ------------------------------------------------------------------ stated plans

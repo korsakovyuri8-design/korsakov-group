@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-_PROVIDER = re.compile(r"^(?P<p>[A-Z][\w .&'-]+?)\s+-\s+(?P<t>booking confirmation|schedule change|cancellation)\s*$",
+_PROVIDER = re.compile(r"^(?P<p>[A-ZА-ЯЁ][\w .&'-]+?)\s+-\s+(?P<t>booking confirmation|schedule change|cancellation)\s*$",
                        re.I)
 _DOC_TYPE = {"booking confirmation": "confirmation", "schedule change": "change", "cancellation": "cancellation"}
 _REF = re.compile(r"^Booking reference:\s*(?P<v>[A-Z0-9]{5,8})\s*$")

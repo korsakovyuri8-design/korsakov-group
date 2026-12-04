@@ -2,7 +2,9 @@
 
     GET  /                    the demo page (import first, the 90-second demo second)
     GET  /demo/sample         a new session with the three sample bookings
-    POST /demo/import         {session?, text | sample} -> what Atlas understood + the trip
+    POST /demo/import         {session?, text | sample, assist?} -> what Atlas understood + the trip
+    POST /demo/import/pdf     a PDF (text layer, or a scan read by local text recognition)
+    POST /demo/import/image   a JPEG / PNG / WebP photo or screenshot, read by local text recognition
     GET  /demo/trip/{session} the current trip picture
     POST /demo/reset          {session} -> end access; preserve required real-world transaction records
     GET  /health
@@ -13,13 +15,17 @@ Structured trip facts, provenance and transaction state may be durable while
 the session is active. Anonymous trip state is removed on reset or TTL expiry
 unless a real-world provider transaction must be retained for audit,
 reconciliation or cancellation. One document is at most 150 KB. Unknown
-formats are refused - never stored, never sent to a model.
+formats are refused and never stored. A document Atlas's own parsers cannot
+read is sent to a language model ONLY when the operator configured one and the
+traveller explicitly asked for assisted reading in that request (assist.py).
+Photos and scans are read by a local engine and never leave the server (ocr.py).
 
     uvicorn app.atlas_web.app:create_app --factory
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import secrets
@@ -35,12 +41,13 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 
-from app.atlas_web import intake, view
+from app.atlas_web import assist, intake, ocr, view
 from app.atlas_web.sessions import DemoSession, SessionStore, validate_production_storage
 from app.atlas_web.localization import AtlasJSONResponse as JSONResponse, choose_language, language
 from app.atlas_web.pdf_import import PDFError, PDFExtractor, MAX_PDF_BYTES
 from app.atlas_web.revenue import revenue_router
 from app.config import get_settings
+from app.llm.base import LLMProvider
 from app.jobs.queue import PermanentJobError, RetryableJobError
 from app.journey import ingest, plan_answers, route_planner
 from app.mobility import marketplace as mobility_marketplace
@@ -49,7 +56,11 @@ from app.trip import atlas_demo
 log = logging.getLogger("atlas_web")
 PAGE = Path(__file__).with_name("static") / "index.html"
 SAMPLES = {"flight": "F1", "hotel": "F2", "restaurant": "F3", "transfer": "F13", "flight_change": "F1c"}
-LIMITS = {"session": (10, 60.0), "import": (30, 60.0), "read": (120, 60.0)}     # requests per window (s)
+LIMITS = {"session": (10, 60.0), "import": (30, 60.0), "read": (120, 60.0),      # requests per window (s)
+          "assist": (6, 60.0), "ocr": (10, 60.0)}
+ASSIST_UNAVAILABLE = {"code": "assist_unavailable",
+                      "message": "Assisted reading is not available right now. No trip data was changed."}
+_DEFAULT = object()
 UNREADABLE = {"outcome": "unreadable", "message": "Atlas can't read this booking format yet.",
               "detail": "No trip data was changed."}
 ENDED = {"message": "This demo session has ended. Start again with your bookings or the samples."}
@@ -107,8 +118,21 @@ def _page_template() -> str:
                 .replace("/*ATLAS-SAMPLES*/[]", blob(samples)))
 
 
+def _assist_model() -> LLMProvider | None:
+    """The model used for assisted reading, or None. Off unless the operator turns it on."""
+    settings = get_settings()
+    if not getattr(settings, "atlas_assist_enabled", False) or settings.llm_provider == "none":
+        return None
+    from app.llm.factory import build_llm
+    return build_llm(settings.model_copy(update={
+        "llm_model": settings.atlas_assist_model or settings.llm_model,
+        "llm_timeout_seconds": settings.atlas_assist_timeout_seconds}))
+
+
 def create_app(*, store: SessionStore | None = None, clock: Callable[[], float] = time.monotonic,
-               utcnow: Callable[[], datetime] | None = None) -> FastAPI:
+               utcnow: Callable[[], datetime] | None = None,
+               assist_llm: LLMProvider | None | object = _DEFAULT,
+               ocr_extractor: ocr.OCRExtractor | None = None) -> FastAPI:
     if store is None:
         settings = get_settings()
         validate_production_storage(settings)
@@ -119,6 +143,12 @@ def create_app(*, store: SessionStore | None = None, clock: Callable[[], float] 
         )
     limiter = RateLimiter(clock)
     pdf_extractor = PDFExtractor()
+    if assist_llm is _DEFAULT:
+        assist_llm = _assist_model()
+    if ocr_extractor is None:
+        ocr_settings = get_settings()
+        ocr_extractor = ocr.OCRExtractor(languages=getattr(ocr_settings, "atlas_ocr_languages", "rus+eng"),
+                                         enabled=getattr(ocr_settings, "atlas_ocr_enabled", True))
     utcnow = utcnow or (lambda: datetime.now(timezone.utc))
     template = _page_template()
     app = FastAPI(title="Korsakov Atlas demo", docs_url=None, redoc_url=None, openapi_url=None)
@@ -219,11 +249,76 @@ def create_app(*, store: SessionStore | None = None, clock: Callable[[], float] 
             s.db.rollback()
             raise
 
-    def unreadable_response(s: DemoSession | None) -> JSONResponse:
+    def unreadable_response(s: DemoSession | None, *, assist_available: bool = False) -> JSONResponse:
+        card = dict(UNREADABLE)
+        if assist_available:                    # the client may ask again with the traveller's consent
+            card["assist_available"] = True
         if s is None:
-            return JSONResponse({"session": None, "understood": UNREADABLE, "trip": None})
+            return JSONResponse({"session": None, "understood": card, "trip": None})
         with s.lock:
-            return JSONResponse({"session": s.token, "understood": UNREADABLE, "trip": trip(s)})
+            return JSONResponse({"session": s.token, "understood": card, "trip": trip(s)})
+
+    def ingest_assisted(s: DemoSession, docs: list[assist.Document], source: str) -> list[dict[str, Any]]:
+        """All bookings a model proposed for one document, or none of them."""
+        try:
+            cards = []
+            for doc in docs:
+                card = ingest_one(s, doc.raw, doc.kind, source, commit=False)
+                if card["outcome"] in {"unreadable", "ambiguous"}:
+                    s.db.rollback()
+                    return [card]
+                card["assisted"] = True
+                cards.append(card)
+            s.db.commit()
+            return cards
+        except Exception:
+            s.db.rollback()
+            raise
+
+    async def read_and_import(request: Request, s: DemoSession | None, raw: str, source: str, *,
+                              allow_assist: bool, zone: str | None, recognised: bool = False) -> JSONResponse:
+        """The one way a traveller's document (pasted, PDF, photo) becomes trip data."""
+        kind = intake.recognise(raw)
+        docs: list[assist.Document] = []
+        if kind is None:
+            if assist_llm is None:                 # not stored, not sent anywhere
+                log.info("import outcome=unreadable source=%s", source)
+                return unreadable_response(s)
+            if not allow_assist:
+                log.info("import outcome=unreadable source=%s assist=offered", source)
+                return unreadable_response(s, assist_available=True)
+            if (refused := limited(request, "assist")) is not None:
+                return refused
+            try:
+                docs = await asyncio.to_thread(assist.read, assist_llm, raw)
+            except assist.AssistUnavailable:
+                log.info("import outcome=assist_unavailable source=%s", source)
+                return JSONResponse(status_code=503, content=dict(ASSIST_UNAVAILABLE))
+            if not docs:
+                log.info("import outcome=unreadable source=%s assist=used", source)
+                return unreadable_response(s)
+        if s is not None and zone:
+            store.set_client_timezone(s, zone)
+        s = s or store.create(clock_mode="live", client_timezone=zone)
+        with s.lock:
+            if kind is not None:
+                cards = ingest_document(s, raw, kind, source)
+            else:
+                cards = ingest_assisted(s, docs, "assisted:" + source)
+            if recognised:                         # read from pixels: the traveller should verify it
+                for card in cards:
+                    if card.get("outcome") not in {"unreadable", "ambiguous"}:
+                        card["recognised"] = True
+            card = cards[0] if len(cards) == 1 else cards   # one booking keeps the one-card response
+            log.info("import outcome=%s kind=%s source=%s bookings=%d assisted=%s", cards[0]["outcome"],
+                     kind or "assisted", source, len(cards), kind is None)
+            return JSONResponse({"session": s.token, "understood": card, "trip": trip(s)})
+
+    def error_response(error: PDFError | ocr.OCRError) -> JSONResponse:
+        return JSONResponse(status_code=error.status, content={"code": error.code, "message": error.message})
+
+    def assist_allowed(request: Request) -> bool:
+        return request.headers.get("x-atlas-assist", "").strip().lower() == "allow"
 
     @app.get("/", response_class=HTMLResponse)
     def home() -> HTMLResponse:
@@ -266,12 +361,7 @@ def create_app(*, store: SessionStore | None = None, clock: Callable[[], float] 
         client_timezone = _client_timezone(payload.get("client_timezone"))
         if s is not None and client_timezone:
             store.set_client_timezone(s, client_timezone)
-        clock_mode = "demo" if payload.get("sample") in SAMPLES else "live"
-        if payload.get("sample") in SAMPLES:
-            doc = SAMPLES[payload["sample"]]
-            raw, kind, source = (atlas_demo.FIX / atlas_demo.DOCS[doc][1]).read_text(encoding="utf-8"), \
-                atlas_demo.DOCS[doc][0], f"sample:{doc}"
-        else:
+        if payload.get("sample") not in SAMPLES:
             try:
                 raw = intake.prepare(str(payload.get("text") or ""))
             except intake.TooLarge:
@@ -279,11 +369,12 @@ def create_app(*, store: SessionStore | None = None, clock: Callable[[], float] 
                                                                          "(limit 150 KB)."})
             except intake.UnreadableDocument:
                 return unreadable_response(s)
-            kind, source = intake.recognise(raw), "pasted"
-            if kind is None:                       # not stored, not sent anywhere
-                log.info("import outcome=unreadable")
-                return unreadable_response(s)
-        s = s or store.create(clock_mode=clock_mode, client_timezone=client_timezone)
+            return await read_and_import(request, s, raw, "pasted", allow_assist=payload.get("assist") is True,
+                                         zone=client_timezone)
+        doc = SAMPLES[payload["sample"]]
+        raw, kind, source = (atlas_demo.FIX / atlas_demo.DOCS[doc][1]).read_text(encoding="utf-8"), \
+            atlas_demo.DOCS[doc][0], f"sample:{doc}"
+        s = s or store.create(clock_mode="demo", client_timezone=client_timezone)
         with s.lock:
             cards = ingest_document(s, raw, kind, source)
             card = cards[0] if len(cards) == 1 else cards   # one booking keeps the one-card response
@@ -318,28 +409,71 @@ def create_app(*, store: SessionStore | None = None, clock: Callable[[], float] 
                 error = PDFError("pdf_too_large")
                 return JSONResponse(status_code=error.status, content={"code": error.code, "message": error.message})
             chunks.extend(chunk)
+        recognised = False
         try:
-            text = await pdf_extractor.extract(bytes(chunks))
+            try:
+                text = await pdf_extractor.extract(bytes(chunks))
+            except PDFError as error:
+                # A scan has no text layer. Read its pages with the local engine instead.
+                if error.code != "pdf_no_text" or not ocr_extractor.available:
+                    raise
+                if (refused := limited(request, "ocr")) is not None:
+                    return refused
+                try:
+                    text, recognised = await ocr_extractor.pdf(bytes(chunks)), True
+                except ocr.OCRError as failed:
+                    if failed.code == "ocr_no_text":           # an empty scan is still "no text in this PDF"
+                        raise error from None
+                    raise
             raw = intake.prepare(text, force_body=True)
-        except PDFError as error:
-            return JSONResponse(status_code=error.status, content={"code": error.code, "message": error.message})
+        except (PDFError, ocr.OCRError) as error:
+            return error_response(error)
         except intake.TooLarge:
-            error = PDFError("pdf_too_much_text")
-            return JSONResponse(status_code=error.status, content={"code": error.code, "message": error.message})
+            return error_response(PDFError("pdf_too_much_text"))
         except intake.UnreadableDocument:
             return unreadable_response(s)
-        kind = intake.recognise(raw)
-        if kind is None:
+        return await read_and_import(request, s, raw, "scan" if recognised else "pdf",
+                                     allow_assist=assist_allowed(request), recognised=recognised,
+                                     zone=_client_timezone(request.headers.get("x-atlas-timezone")))
+
+    @app.post("/demo/import/image")
+    async def import_image(request: Request) -> JSONResponse:
+        if (refused := limited(request, "import")) is not None:
+            return refused
+        if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() not in ocr.IMAGE_TYPES:
+            return JSONResponse(status_code=415, content={"code": "image_content_type",
+                                                          "message": "Send a JPEG, PNG or WebP picture."})
+        try:
+            token = bearer(request)
+        except ValueError:
+            return JSONResponse(status_code=400, content={"message": "The session header is invalid."})
+        s = store.get(token) if token else None
+        if token and s is None:
+            return JSONResponse(status_code=404, content=ENDED)
+        if (refused := limited(request, "ocr")) is not None:
+            return refused
+        chunks = bytearray()
+        async for chunk in request.stream():
+            if len(chunks) + len(chunk) > ocr.MAX_IMAGE_BYTES:
+                return error_response(ocr.OCRError("image_too_large"))
+            chunks.extend(chunk)
+        try:
+            raw = intake.prepare(await ocr_extractor.image(bytes(chunks)), force_body=True)
+        except ocr.OCRError as error:
+            return error_response(error)
+        except intake.TooLarge:
+            return error_response(ocr.OCRError("pdf_too_much_text"))
+        except intake.UnreadableDocument:
             return unreadable_response(s)
-        zone = _client_timezone(request.headers.get("x-atlas-timezone"))
-        if s is not None and zone:
-            store.set_client_timezone(s, zone)
-        s = s or store.create(clock_mode="live", client_timezone=zone)
-        with s.lock:
-            cards = ingest_document(s, raw, kind, "pdf")
-            card = cards[0] if len(cards) == 1 else cards
-            log.info("import outcome=%s kind=%s source=pdf bookings=%d", cards[0]["outcome"], kind, len(cards))
-            return JSONResponse({"session": s.token, "understood": card, "trip": trip(s)})
+        return await read_and_import(request, s, raw, "image", allow_assist=assist_allowed(request),
+                                     recognised=True,
+                                     zone=_client_timezone(request.headers.get("x-atlas-timezone")))
+
+    @app.get("/demo/capabilities")
+    def capabilities() -> JSONResponse:
+        """What this server can do with a document, so clients offer only real choices."""
+        return JSONResponse({"assist": assist_llm is not None, "ocr": ocr_extractor.available,
+                             "image_types": list(ocr.IMAGE_TYPES) if ocr_extractor.available else []})
 
     @app.post("/demo/plan/role")
     async def plan_role(request: Request) -> JSONResponse:

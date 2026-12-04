@@ -7,6 +7,7 @@ public final class WireRules {
     public enum ImportDisposition { ACCEPTED, REFUSED, INVALID }
     public static final int MAX_TEXT_BYTES = 150 * 1024;
     public static final int MAX_PDF_BYTES = 5 * 1024 * 1024;
+    public static final int MAX_IMAGE_BYTES = 8 * 1024 * 1024;
     public static final int MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
     public static final int MAX_TOKEN_LENGTH = 512;
 
@@ -32,6 +33,17 @@ public final class WireRules {
         return bytes != null && bytes.length >= 5 && bytes.length <= MAX_PDF_BYTES
                 && bytes[0] == '%' && bytes[1] == 'P' && bytes[2] == 'D'
                 && bytes[3] == 'F' && bytes[4] == '-';
+    }
+
+    /** The MIME type of a JPEG, PNG or WebP picture by its leading bytes; null for anything else. */
+    public static String imageType(byte[] bytes) {
+        if (bytes == null || bytes.length < 12 || bytes.length > MAX_IMAGE_BYTES) return null;
+        if ((bytes[0] & 0xff) == 0xff && (bytes[1] & 0xff) == 0xd8 && (bytes[2] & 0xff) == 0xff) return "image/jpeg";
+        if ((bytes[0] & 0xff) == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G'
+                && bytes[4] == '\r' && bytes[5] == '\n' && bytes[6] == 0x1a && bytes[7] == '\n') return "image/png";
+        if (bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P') return "image/webp";
+        return null;
     }
 
     public static boolean successfulImportOutcome(String outcome) {

@@ -29,6 +29,16 @@ class Settings(BaseSettings):
     atlas_session_ttl_seconds: int = Field(default=45 * 60, ge=60)
     atlas_max_sessions: int = Field(default=200, ge=1)
 
+    # Assisted reading: a document Atlas's own parsers cannot read may be sent to
+    # the configured LLM provider - only with this switch on AND the traveller's
+    # per-request consent. Off by default; needs HOTELBOT_LLM_PROVIDER + key.
+    atlas_assist_enabled: bool = False
+    atlas_assist_model: str = ""                  # empty = HOTELBOT_LLM_MODEL
+    atlas_assist_timeout_seconds: float = Field(default=90.0, gt=0)
+    # Text recognition for photos and scanned PDFs (local Tesseract; nothing leaves the server).
+    atlas_ocr_enabled: bool = True
+    atlas_ocr_languages: str = "rus+eng"
+
     # --- Property packs ----------------------------------------------------
     # Default property for channels that do not identify one. HOTELBOT_HOTEL_SLUG
     # is the Core v1 name and still works; HOTELBOT_PROPERTY_SLUG wins if set.
