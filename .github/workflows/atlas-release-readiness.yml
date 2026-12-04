@@ -1,0 +1,119 @@
+name: Atlas release-readiness operations checks
+
+on:
+  push:
+    branches:
+      - atlas/release-readiness-2026-12-04
+    paths:
+      - scripts/ops/atlas-production-cutover-gate.py
+      - scripts/ops/atlas-publish-native-api-routes.py
+      - scripts/ops/atlas-live-api-smoke.py
+      - scripts/ops/atlas-backend-cutover-rollback.py
+      - hotelbot/tests/test_atlas_live_api_smoke_contract.py
+      - docs/atlas/RELEASE_PLAN_2026-12-04.md
+      - docs/atlas/TESTER_BRIEF_2026-12-04.md
+      - .github/workflows/atlas-release-readiness.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Syntax and self-test of read-only cutover gate
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/ops/atlas-production-cutover-gate.py
+          python scripts/ops/atlas-production-cutover-gate.py --self-test
+      - name: Validate nginx native API route publisher (no live changes)
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/ops/atlas-publish-native-api-routes.py
+          python - <<'PY'
+          import contextlib, importlib.util, io, pathlib
+          path=pathlib.Path('scripts/ops/atlas-publish-native-api-routes.py')
+          spec=importlib.util.spec_from_file_location('atlas_native_nginx',path)
+          m=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(m)
+          assert m.SNIPPET_TEXT.count('location = /demo/trip {')==1
+          assert m.SNIPPET_TEXT.count('location = /demo/import/pdf {')==1
+          assert m.SNIPPET_TEXT.count('proxy_pass http://127.0.0.1:8091;')==2
+          assert 'proxy_set_header Authorization $http_authorization;' in m.SNIPPET_TEXT
+          assert 'client_max_body_size 5m;' in m.SNIPPET_TEXT
+          assert 'proxy_request_buffering off;' in m.SNIPPET_TEXT
+          m.local_request=lambda path: ({'\x2fhealth':('200','application/json',0),'\x2fprivacy':('200','text/html',0),'\x2fdelete-data':('200','text/html',0),'\x2fdemo/trip':('404','application/json',0)})[path]
+          with contextlib.redirect_stdout(io.StringIO()): assert m.live_route_check(1)
+          m.local_request=lambda path: ('200','text/html',0)
+          with contextlib.redirect_stdout(io.StringIO()): assert not m.live_route_check(1)
+          print('NGINX_NATIVE_ROUTE_SAFETY=PASS')
+          PY
+      - name: Validate post-cutover synthetic live API smoke (offline only)
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/ops/atlas-live-api-smoke.py
+          python scripts/ops/atlas-live-api-smoke.py --self-test
+          python - <<'PY'
+          from pathlib import Path
+          s=Path('scripts/ops/atlas-live-api-smoke.py').read_text()
+          assert 'NoRedirect' in s
+          assert 'SYNTHETIC_TRIP_RESET=PASS' in s
+          assert 'REVOKED_TOKEN=PASS' in s
+          assert 'PDF_ROUTE=PASS' in s
+          assert 'Authorization' in s and '/demo/trip' in s
+          print('LIVE_SMOKE_GUARDS=PASS')
+          PY
+      - name: Validate guarded backend systemd cutover + rollback
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/ops/atlas-backend-cutover-rollback.py
+          python scripts/ops/atlas-backend-cutover-rollback.py --self-test
+          python - <<'PY'
+          import importlib.util, pathlib, unittest.mock as mock
+          p=pathlib.Path('scripts/ops/atlas-backend-cutover-rollback.py')
+          spec=importlib.util.spec_from_file_location('atlas_cutover', p)
+          m=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(m)
+          assert m.OLD_SHA != m.NEW_SHA
+          assert m.UNIT.count('ExecStart=') == 2
+          assert '/opt/atlas-stage-' in m.UNIT
+          assert 'HOTELBOT_DATABASE_URL' not in m.UNIT
+          assert 'pg_dump' in p.read_text() and 'pg_restore' in p.read_text()
+          assert 'BACKEND_CUTOVER_SUCCESS=YES' in p.read_text()
+          assert 'rollback()' in p.read_text()
+          assert 'SYNTHETIC_TRIP_RESET=PASS' not in m.UNIT
+          # Test rollback path with intercepted systemctl/filesystem calls.
+          with mock.patch.object(m,'NEW_UNIT') as dropin, \
+               mock.patch.object(m,'run') as command, \
+               mock.patch.object(m,'service_ok',return_value=True):
+              assert m.rollback()
+              dropin.unlink.assert_called_once_with(missing_ok=True)
+              assert command.call_count == 2
+          print('BACKEND_CUTOVER_ROLLBACK_SAFETY=PASS')
+          PY
+      - name: Verify Russian plan through real in-memory Atlas API contract
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check --quiet pytest -r hotelbot/requirements.txt
+          cd hotelbot
+          python -m pytest -q tests/test_atlas_live_api_smoke_contract.py
+      - name: Guard against accidental production mutations
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p = Path('scripts/ops/atlas-production-cutover-gate.py')
+          s = p.read_text(encoding='utf-8')
+          for unsafe in ('systemctl restart', 'systemctl reload', 'dropdb', 'pg_restore ',
+                         'os.unlink(', 'os.remove(', 'os.replace(', 'chmod(', 'chown(', 'shutil.rmtree'):
+              assert unsafe not in s, unsafe
+          for expected in ('31536000', '0014_revenue_pageviews',
+                           'ad7dbaa23e668bad306a7cd76404921ea14c57a3'):
+              assert expected in s, expected
+          print('READ_ONLY_GUARD=PASS')
+          PY
