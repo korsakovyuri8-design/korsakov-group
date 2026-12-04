@@ -16,12 +16,14 @@ Never print real tokens, DB connections, private data or exception strings.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import socket
 import subprocess
 import sys
 import time
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -242,7 +244,32 @@ def rollback() -> bool:
         return False
 
 
+def require_green_ci(sha: str) -> None:
+    """Fail closed before any production mutation unless exact SHA passed CI."""
+    url = ("https://api.github.com/repos/korsakovyuri8-design/korsakov-group"
+           "/actions/runs?branch=atlas%2Ffix-ru-plan-trailing-punctuation-2026-12-04"
+           "&per_page=20")
+    request = urllib.request.Request(url, headers={
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "atlas-041-guarded-cutover",
+    })
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            data = json.load(response)
+    except Exception:
+        raise RuntimeError("CI_STATUS_UNAVAILABLE") from None
+    matches = [run for run in data.get("workflow_runs", [])
+               if run.get("head_sha") == sha
+               and run.get("name") == "Atlas unified CI — backend, frontend, native Android"]
+    check(bool(matches), "CI_RUN_FOR_TARGET_MISSING")
+    latest = max(matches, key=lambda run: run.get("id", 0))
+    check(latest.get("status") == "completed" and latest.get("conclusion") == "success",
+          "CI_NOT_GREEN")
+    print("ATLAS_041_EXACT_SHA_CI=PASS", flush=True)
+
+
 def apply(sha: str) -> int:
+    require_green_ci(sha)
     preflight()
     stage_source(sha)
     fresh_backup()
