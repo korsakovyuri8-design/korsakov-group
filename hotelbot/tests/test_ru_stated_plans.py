@@ -63,6 +63,52 @@ def test_russian_plan_with_final_dot_round_trips_through_live_api():
         store.close()
 
 
+
+def test_native_iso_date_updates_existing_russian_plan_without_creating_booking():
+    store = SessionStore(ttl_seconds=3600)
+    try:
+        with TestClient(create_app(
+            store=store,
+            utcnow=lambda: datetime(2026, 12, 4, 3, 0, tzinfo=timezone.utc),
+        )) as client:
+            header = {"X-Atlas-Language": "ru"}
+            created = client.post("/demo/import", headers=header, json={"text": PHRASE + "."})
+            assert created.status_code == 200
+            body = created.json()
+            assert body["understood"]["outcome"] == "new"
+            token = body["session"]
+            key = next(x["key"] for x in body["trip"]["items"] if x["kind"] == "plan")
+
+            saved = client.post("/demo/plan/date", headers=header, json={
+                "session": token, "plan_key": key, "value": "2026-12-15",
+            })
+            assert saved.status_code == 200
+            result = saved.json()
+            assert result["session"] == token
+            assert result["trip"]["bookings"] == []
+            plans = [x for x in result["trip"]["items"] if x["kind"] == "plan"]
+            assert len(plans) == 1 and plans[0]["key"] == key
+            assert plans[0]["detail"]["date_text"] == "15 December 2026"
+            assert plans[0]["detail"]["resolved_date"]["start_date"] == "2026-12-15"
+            assert "date_unknown" not in {
+                x["code"] for x in plans[0]["detail"]["planning"]["needs"]
+            }
+
+            invalid = client.post("/demo/plan/date", headers=header, json={
+                "session": token, "plan_key": key, "value": "2026-02-30",
+            })
+            assert invalid.status_code == 400
+            assert invalid.json()["code"] == "plan_date_invalid"
+            again = client.get("/demo/trip", headers={
+                **header, "Authorization": "Bearer " + token,
+            })
+            assert again.status_code == 200
+            unchanged = next(x for x in again.json()["trip"]["items"] if x["kind"] == "plan")
+            assert unchanged["detail"]["date_text"] == "15 December 2026"
+    finally:
+        store.close()
+
+
 def test_no_guessed_dates_or_broad_acceptance():
     assert plan.parse(intake.prepare("Завтра поеду в Грузию")) is None
     assert intake.recognise(intake.prepare("Счёт за услуги в Грузии 50 EUR")) is None
