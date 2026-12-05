@@ -663,7 +663,8 @@ public final class MainActivity extends Activity {
                         +"• Напоминания о вылете, заезде и трансфере: «Настройки» → включить.\n"
                         +"• В «Деталях» брони: карта, маршрут, календарь и статус рейса — теперь прямо в Atlas, если на сервере подключён сервис данных о рейсах.\n"
                         +"• Обратный отсчёт до вылета и местное время в пункте назначения на экране «Сегодня».\n"
-                        +"• Список дел «Перед поездкой» в конце экрана «Поездка».\n"
+                        +"• Список дел «Перед поездкой» и личные заметки в конце экрана «Поездка».\n"
+                        +"• Напоминание в день выезда из отеля.\n"
                         +"• Нет документа — «Добавить вручную»; для пробы — «Вставить пример билета».\n"
                         +"• Поездку можно открыть на втором телефоне, переименовать и отправить текстом.\n\n"
                         +"Нашли ошибку? «Настройки» → «Сообщить о проблеме».",
@@ -671,7 +672,8 @@ public final class MainActivity extends Activity {
                         +"• Reminders for flights, check-ins and transfers: Settings → turn on.\n"
                         +"• In a booking's Details: map, directions, calendar and flight status — now inside Atlas when the server has a flight data service connected.\n"
                         +"• A countdown to departure and the local time at your destination on Today.\n"
-                        +"• A “Before you go” checklist at the end of the Trip screen.\n"
+                        +"• A “Before you go” checklist and private notes at the end of the Trip screen.\n"
+                        +"• A reminder on the day of hotel check-out.\n"
                         +"• No document? Add manually; to try it out, Paste a sample ticket.\n"
                         +"• Open a trip on a second phone, rename it, or share it as text.\n\n"
                         +"Found a problem? Settings → Report a problem."))
@@ -888,6 +890,26 @@ public final class MainActivity extends Activity {
             }
         }
         renderChecklist(record);
+        renderNotes(record);
+    }
+
+    private static final int MAX_NOTES=2000;
+
+    /** Free-form notes for one trip. They stay in a private file on this phone and are never sent to Atlas. */
+    private void renderNotes(TripRecord record) {
+        final SharedPreferences notes=getSharedPreferences("atlas_notes",MODE_PRIVATE);
+        final String id=record.id;
+        section(tr("Заметки","Notes"));
+        final EditText note=field(tr("Например: код домофона, адрес встречи, что взять с собой","For example: door code, meeting address, what to bring"),true);
+        note.setFilters(new InputFilter[]{new InputFilter.LengthFilter(MAX_NOTES)});
+        note.setMinLines(3);
+        note.setText(notes.getString(id,""));
+        watch(note,value->{
+            if (value.trim().isEmpty()) notes.edit().remove(id).apply();
+            else notes.edit().putString(id,value).apply();
+        });
+        add(body,note,0,8);
+        paragraph(tr("Заметки сохраняются сразу и хранятся только на этом телефоне. В текст «Поделиться» они не попадают.","Notes are saved as you type and kept on this phone only. They are not included when you share the trip."));
     }
 
     private SharedPreferences checklists() { return getSharedPreferences("atlas_checklists",MODE_PRIVATE); }
@@ -1913,6 +1935,7 @@ public final class MainActivity extends Activity {
                         api.deleteTrip(record.session);
                         store.remove(record.id);
                         app.getSharedPreferences("atlas_checklists",MODE_PRIVATE).edit().remove(record.id).apply();
+                        app.getSharedPreferences("atlas_notes",MODE_PRIVATE).edit().remove(record.id).apply();
                         return store.list();
                     },(s,records)->{
                         s.trips=records;select(s,records.isEmpty()?null:records.get(0).id);

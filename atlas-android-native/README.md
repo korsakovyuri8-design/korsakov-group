@@ -231,3 +231,9 @@ trip deletion. Complete privacy/deployment and feature decisions before wider te
 
 - Version `0.5.1`, versionCode `15`.
 - Today shows a "Flight status <number>" button when a saved, not cancelled flight departs within the next two days or left less than a day ago (`TripActions.liveFlight`). It runs the same on-tap request as the button in Details; nothing is asked in the background.
+
+## Atlas 0.5.2 — notes and check-out reminder (source only)
+
+- Version `0.5.2`, versionCode `16`.
+- Trip → "Notes": free text per trip (up to 2000 characters), saved as you type in the private preference file `atlas_notes`, removed with the trip, never sent to the server and not part of the shared summary.
+- Reminders gain "Hotel check-out today" at 08:00 phone time on the check-out date, with the check-out hour when the booking states one.

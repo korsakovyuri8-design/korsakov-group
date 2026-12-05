@@ -274,7 +274,7 @@ public final class TripActions {
     }
 
     /** Local reminders for one saved trip. A time is used only when the server placed it on the clock;
-     *  hotel check-in has a date alone, so it is announced at 09:00 on this phone. */
+     *  hotel check-in and check-out have a date alone, so they are announced at 09:00 and 08:00 on this phone. */
     public static List<Reminder> reminders(JSONObject trip, boolean ru, long now, TimeZone device) {
         List<Reminder> out = new ArrayList<>();
         JSONArray items = TripPresentation.array(trip, "items");
@@ -300,6 +300,10 @@ public final class TripActions {
                 String from = text(d.optJSONObject("check_in"), "from");
                 String line = title + (from.isEmpty() ? "" : tr(ru, " · заезд с ", " · check-in from ") + from);
                 if (at >= 0) remind(out, now, key, "day", at, tr(ru, "Сегодня заезд в отель", "Hotel check-in today"), line);
+                long leave = day(text(d.optJSONObject("check_out"), "date"), device, 8);
+                String until = text(d.optJSONObject("check_out"), "until");
+                if (leave >= 0) remind(out, now, key, "out", leave, tr(ru, "Сегодня выезд из отеля", "Hotel check-out today"),
+                        title + (until.isEmpty() ? "" : tr(ru, " · выезд до ", " · check-out by ") + until));
             } else if ("transfer".equals(kind)) {
                 JSONObject pickup = d.optJSONObject("pickup_at");
                 long at = instant(pickup, null);

@@ -86,10 +86,18 @@ public final class TripActionsTest {
 
     @Test public void hotelIsAnnouncedOnTheMorningOfCheckIn() throws Exception {
         List<TripActions.Reminder> list = TripActions.reminders(trip(hotel()), false, 0, TASHKENT);
-        assertEquals(1, list.size());
+        assertEquals(2, list.size());
         // 09:00 in Tashkent (UTC+5) on 18 October 2026
         assertEquals(1792296000000L, list.get(0).at);
         assertEquals("Hotel Demo Kotor · check-in from 15:00", list.get(0).text);
+        // 08:00 in Tashkent three days later; the booking states no check-out hour
+        assertEquals(1792296000000L + 3 * 24 * HOUR - HOUR, list.get(1).at);
+        assertEquals("Hotel check-out today", list.get(1).title);
+        assertEquals("Hotel Demo Kotor", list.get(1).text);
+        JSONObject timed = hotel();
+        timed.getJSONObject("detail").getJSONObject("check_out").put("until", "11:00");
+        assertEquals("Hotel Demo Kotor · выезд до 11:00",
+                TripActions.reminders(trip(timed), true, 1792296000000L, TASHKENT).get(0).text);
     }
 
     @Test public void calendarEntriesFollowTheBooking() throws Exception {
