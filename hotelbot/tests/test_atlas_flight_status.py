@@ -32,10 +32,11 @@ class FakeProvider:
     name = "Test data service"
 
     def __init__(self, answer):
-        self.answer, self.calls = answer, 0
+        self.answer, self.calls, self.days = answer, 0, []
 
     def flights(self, number, day):
         self.calls += 1
+        self.days.append(day)
         if isinstance(self.answer, Exception):
             raise self.answer
         return self.answer
@@ -133,9 +134,10 @@ def test_service_failure_far_dates_and_foreign_keys_are_refused(trip):
     missing = client.post("/demo/flight-status", headers=auth, json={"key": "flight|someone else"})
     assert missing.status_code == 404 and missing.json()["code"] == "flight_status_no_flight"
     assert client.post("/demo/flight-status", json={"key": KEY}).status_code == 404   # no session
-    assert flightstatus.in_window("2026-10-19", NOW.date()) and flightstatus.in_window("2026-10-16", NOW.date())
-    assert not flightstatus.in_window("2026-10-20", NOW.date())
-    assert not flightstatus.in_window("2026-10-15", NOW.date())
+    # One day wider than promised on each side, because "today" is UTC and the flight's date is local.
+    assert flightstatus.in_window("2026-10-20", NOW.date()) and flightstatus.in_window("2026-10-15", NOW.date())
+    assert not flightstatus.in_window("2026-10-21", NOW.date())
+    assert not flightstatus.in_window("2026-10-14", NOW.date())
     assert not flightstatus.in_window("soon", NOW.date())
 
 
@@ -181,3 +183,51 @@ def test_aerodatabox_adapter_maps_the_described_shape_and_sends_the_key_only_as_
                           client=httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(429))))
     with pytest.raises(flightstatus.StatusError):
         limited.flights("DM1432", "2026-10-18")
+
+
+def test_quota_is_protected_from_other_airports_failures_and_a_daily_budget():
+    provider = FakeProvider([candidate()])
+    service = flightstatus.Service(provider, daily_budget=2)
+    ask = dict(flight="DM1432", day="2026-10-18", now=NOW)
+    assert service.lookup(origin="LGW", destination="TGD", **ask) is not None
+    assert service.lookup(origin="XXX", destination="YYY", **ask) is None      # same answer, no new call
+    assert provider.calls == 1
+    failing = FakeProvider(flightstatus.StatusError("http_429"))
+    broken = flightstatus.Service(failing)
+    for _ in range(3):
+        with pytest.raises(flightstatus.StatusError):
+            broken.lookup(origin="LGW", destination="TGD", **ask)
+    assert failing.calls == 1                                                # the failure is remembered briefly
+    service.lookup(flight="DM1", day="2026-10-18", origin="LGW", destination="TGD", now=NOW)
+    with pytest.raises(flightstatus.StatusError, match="daily_budget"):
+        service.lookup(flight="DM2", day="2026-10-18", origin="LGW", destination="TGD", now=NOW)
+    assert provider.calls == 2
+    tomorrow = NOW.replace(day=NOW.day + 1)
+    service.lookup(flight="DM2", day="2026-10-18", origin="LGW", destination="TGD", now=tomorrow)
+    assert provider.calls == 3                                               # a new day, a new budget
+
+
+def test_impossible_times_and_padded_numbers_never_break_the_answer():
+    odd = candidate(departure={"airport": "LGW", "scheduled": "2026-10-18 09:15", "expected": "2026-13-45 99:99"})
+    found = flightstatus.Service(FakeProvider([odd])).lookup(
+        flight="DM1432", day="2026-10-18", origin="LGW", destination="TGD", now=NOW)
+    assert found is not None and found.departure["expected"] == "" and found.delay_minutes is None
+    assert not flightstatus.valid_flight("DM1432\n") and flightstatus.valid_flight("DM1432")
+
+
+def test_a_moved_flight_is_asked_about_on_its_new_date(trip):
+    build, store = trip
+    moved = candidate(departure={"airport": "LGW", "scheduled": "2026-10-19 07:00"},
+                      arrival={"airport": "TGD", "scheduled": "2026-10-19 10:40"})
+    provider = FakeProvider([moved])
+    client, auth, token = build(provider)
+    s = store.get(token)
+    with s.lock:
+        item = s.db.scalar(select(TripItem).where(TripItem.trip_id == s.trip_id, TripItem.identity == KEY))
+        times = dict(item.times)
+        times["departs"] = {**times["departs"], "local": "2026-10-19T07:00"}
+        item.times = times
+        s.db.commit()
+    reply = client.post("/demo/flight-status", headers=auth, json={"key": KEY})
+    assert reply.status_code == 200 and provider.days == ["2026-10-19"]
+    assert reply.json()["status"]["date"] == "2026-10-19"

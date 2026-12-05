@@ -30,7 +30,8 @@ NOTE = {
 }
 # How far from today a flight may be for a live lookup: services hold only near dates,
 # and every lookup spends the operator's quota.
-DAYS_BEFORE, DAYS_AFTER = 2, 1
+# One day wider than the promise on each side: "today" here is UTC, the flight's date is local.
+DAYS_BEFORE, DAYS_AFTER = 3, 2
 _FLIGHT = re.compile(r"^[A-Z0-9]{2,3}\d{1,4}[A-Z]?$")
 _LOCAL = re.compile(r"^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})")
 _SHORT = re.compile(r"^[A-Za-z0-9 \-]{1,8}$")
@@ -68,7 +69,7 @@ class Reading:
 
 
 def valid_flight(number: str) -> bool:
-    return bool(_FLIGHT.match(number or ""))
+    return bool(_FLIGHT.fullmatch(number or ""))
 
 
 def in_window(day: str, today: date) -> bool:
@@ -81,7 +82,12 @@ def in_window(day: str, today: date) -> bool:
 
 def _local(value: Any) -> str:
     match = _LOCAL.match(value) if isinstance(value, str) else None
-    return f"{match[1]}T{match[2]}" if match else ""
+    if not match:
+        return ""
+    try:
+        return datetime.fromisoformat(f"{match[1]}T{match[2]}").isoformat(timespec="minutes")
+    except ValueError:
+        return ""
 
 
 def _short(value: Any) -> str:
@@ -140,32 +146,56 @@ def reading(candidates: list[dict[str, Any]], *, flight: str, day: str, origin: 
 
 @dataclass
 class Service:
-    """Asks the provider at most once per flight and day within ``ttl`` seconds."""
+    """Asks the provider at most once per flight number and day within ``ttl`` seconds.
+
+    What is cached is the provider's whole answer for (number, day), so the same flight asked about
+    with other airports costs nothing more. A failure is remembered briefly too, and a process-wide
+    daily budget stops any way of asking from spending the operator's quota without bound.
+    """
     provider: Provider
     clock: Callable[[], float] = time.monotonic
     ttl: float = 600.0
     miss_ttl: float = 120.0
+    error_ttl: float = 60.0
+    daily_budget: int = 300
     max_entries: int = 500
-    _cache: dict[tuple[str, str, str, str], tuple[float, Reading | None]] = field(default_factory=dict)
+    _cache: dict[tuple[str, str], tuple[float, float, Any]] = field(default_factory=dict)
+    _spent: tuple[str, int] = ("", 0)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def lookup(self, *, flight: str, day: str, origin: str, destination: str, now: datetime) -> Reading | None:
-        key = (flight, day, origin.upper(), destination.upper())
-        moment = self.clock()
+    def _candidates(self, flight: str, day: str, today: str) -> list[dict[str, Any]]:
+        key, moment = (flight, day), self.clock()
         with self._lock:
             held = self._cache.get(key)
-            if held and moment - held[0] < (self.ttl if held[1] else self.miss_ttl):
-                return held[1]
+            if held and moment - held[0] < held[1]:
+                if isinstance(held[2], StatusError):
+                    raise held[2]
+                return held[2]
+            spent = self._spent[1] if self._spent[0] == today else 0
+            if spent >= self.daily_budget:
+                raise StatusError("daily_budget")
+            self._spent = (today, spent + 1)
         try:
-            candidates = self.provider.flights(flight, day)
-        except StatusError:
-            raise
+            found: Any = self.provider.flights(flight, day)
+            if not isinstance(found, list):
+                found = []
+            keep = self.ttl if found else self.miss_ttl
+        except StatusError as error:
+            found, keep = error, self.error_ttl
         except Exception as error:  # an adapter bug must never take the request down with it
-            raise StatusError(type(error).__name__) from None
-        found = reading(candidates, flight=flight, day=day, origin=origin, destination=destination,
-                        source=self.provider.name, fetched_at=now)
+            found, keep = StatusError(type(error).__name__), self.error_ttl
         with self._lock:
             if len(self._cache) >= self.max_entries:
                 self._cache.clear()
-            self._cache[key] = (moment, found)
+            self._cache[key] = (moment, keep, found)
+        if isinstance(found, StatusError):
+            raise found
         return found
+
+    def lookup(self, *, flight: str, day: str, origin: str, destination: str, now: datetime) -> Reading | None:
+        candidates = self._candidates(flight, day, now.date().isoformat())
+        try:
+            return reading(candidates, flight=flight, day=day, origin=origin, destination=destination,
+                           source=self.provider.name, fetched_at=now)
+        except (ValueError, TypeError, AttributeError) as error:  # an answer in a shape nobody expected
+            raise StatusError(type(error).__name__) from None

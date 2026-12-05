@@ -244,3 +244,11 @@ trip deletion. Complete privacy/deployment and feature decisions before wider te
 - Settings → Appearance: Auto (follows the phone), Light, Dark. The choice is kept in `atlas_native_ui` under `theme`.
 - The screen palette in `MainActivity` is a set of roles (ink, surface, line…) filled in `palette()` before any view is built; `AtlasNativeThemeDark` styles the window, system bars and dialogs, and `values-night` makes the launch theme dark on a dark phone.
 - Not verified on a device: colours were chosen for contrast by calculation only. Check every screen and the dialogs in the dark setting before release.
+
+## Atlas 0.5.4 — flight status fixes after review (source only)
+
+- Version `0.5.4`, versionCode `18`.
+- Server: the lookup uses the flight's current departure date, so a flight moved by a schedule-change document is asked about on its new day. The window is one day wider on each side (server "today" is UTC, the flight's date is local).
+- Server: the data service's answer is cached per flight number and day, failures are remembered for a minute, and a process-wide daily limit (`HOTELBOT_ATLAS_FLIGHT_STATUS_DAILY_LIMIT`, default 300) caps paid lookups. An answer with impossible times no longer produces a 500.
+- App: against a server without the route (plain 404/405) the button opens the web search as before; any other failure is shown with a "Search the web" button.
+- App: a quiet background refresh no longer rebuilds the screen while a text field has focus. The Notes hint says plainly that notes are not encrypted.

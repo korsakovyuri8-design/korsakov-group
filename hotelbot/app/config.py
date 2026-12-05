@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     atlas_flight_status_base_url: str = "https://aerodatabox.p.rapidapi.com"
     atlas_flight_status_host: str = "aerodatabox.p.rapidapi.com"
     atlas_flight_status_timeout_seconds: float = Field(default=12.0, gt=0)
+    # Outside lookups this process may make per UTC day, whoever asks.
+    atlas_flight_status_daily_limit: int = Field(default=300, ge=1)
 
     atlas_ocr_enabled: bool = True
     atlas_ocr_languages: str = "rus+eng"

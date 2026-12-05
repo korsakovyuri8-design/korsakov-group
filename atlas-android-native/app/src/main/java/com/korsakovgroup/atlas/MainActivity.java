@@ -479,7 +479,11 @@ public final class MainActivity extends Activity {
                             if (s.busy || s.operation != started) return;
                             s.trips = records;
                             syncReminders(s);
-                            if (s.tab != IMPORT) { s.keepScroll = true; notifyOwner(s); s.keepScroll = false; }
+                            // Rebuilding the screen under someone typing a note or a checklist item would
+                            // take the keyboard away; the fresh trip is shown on the next redraw instead.
+                            MainActivity shown = s.owner.get();
+                            boolean typing = shown != null && shown.getCurrentFocus() instanceof EditText;
+                            if (s.tab != IMPORT && !typing) { s.keepScroll = true; notifyOwner(s); s.keepScroll = false; }
                         });
                     } catch (IOException ignored) { /* the saved copy stays as it was */ }
                 });
@@ -691,6 +695,7 @@ public final class MainActivity extends Activity {
                         +"• Список дел «Перед поездкой» и личные заметки в конце экрана «Поездка».\n"
                         +"• Напоминание в день выезда из отеля.\n"
                         +"• Тёмное оформление: «Настройки» → «Оформление».\n"
+                        +"• Статус рейса учитывает перенос рейса на другую дату.\n"
                         +"• Нет документа — «Добавить вручную»; для пробы — «Вставить пример билета».\n"
                         +"• Поездку можно открыть на втором телефоне, переименовать и отправить текстом.\n\n"
                         +"Нашли ошибку? «Настройки» → «Сообщить о проблеме».",
@@ -701,6 +706,7 @@ public final class MainActivity extends Activity {
                         +"• A “Before you go” checklist and private notes at the end of the Trip screen.\n"
                         +"• A reminder on the day of hotel check-out.\n"
                         +"• Dark appearance: Settings → Appearance.\n"
+                        +"• Flight status follows a flight moved to another date.\n"
                         +"• No document? Add manually; to try it out, Paste a sample ticket.\n"
                         +"• Open a trip on a second phone, rename it, or share it as text.\n\n"
                         +"Found a problem? Settings → Report a problem."))
@@ -927,7 +933,7 @@ public final class MainActivity extends Activity {
         final SharedPreferences notes=getSharedPreferences("atlas_notes",MODE_PRIVATE);
         final String id=record.id;
         section(tr("Заметки","Notes"));
-        final EditText note=field(tr("Например: код домофона, адрес встречи, что взять с собой","For example: door code, meeting address, what to bring"),true);
+        final EditText note=field(tr("Например: адрес встречи, что взять с собой, кому позвонить","For example: meeting address, what to bring, who to call"),true);
         note.setFilters(new InputFilter[]{new InputFilter.LengthFilter(MAX_NOTES)});
         note.setMinLines(3);
         note.setText(notes.getString(id,""));
@@ -936,7 +942,7 @@ public final class MainActivity extends Activity {
             else notes.edit().putString(id,value).apply();
         });
         add(body,note,0,8);
-        paragraph(tr("Заметки сохраняются сразу и хранятся только на этом телефоне. В текст «Поделиться» они не попадают.","Notes are saved as you type and kept on this phone only. They are not included when you share the trip."));
+        paragraph(tr("Заметки сохраняются сразу и хранятся только на этом телефоне, без шифрования — не записывайте сюда пароли и коды. В текст «Поделиться» они не попадают.","Notes are saved as you type and kept on this phone only, unencrypted — do not write passwords or codes here. They are not included when you share the trip."));
     }
 
     private SharedPreferences checklists() { return getSharedPreferences("atlas_checklists",MODE_PRIVATE); }
@@ -2031,8 +2037,11 @@ public final class MainActivity extends Activity {
         work(tr("Запрашиваем статус рейса…","Checking flight status…"),false,()->{
             try { return (Object) api.flightStatus(session,key); }
             catch (AtlasApi.ApiException refused) {
-                if (refused.code==null||!refused.code.startsWith("flight_status_")) throw refused;
-                return "flight_status_unavailable".equals(refused.code)?"":refused.getMessage();
+                // No service on this server, or a server from before this route existed: the web search
+                // this button used to open is still the useful answer.
+                if ("flight_status_unavailable".equals(refused.code)) return Boolean.TRUE;
+                if ("http_404".equals(refused.code)||"http_405".equals(refused.code)) return Boolean.FALSE;
+                return refused.getMessage()==null?"":refused.getMessage();
             }
         },(s,value)->{
             MainActivity owner=s.owner.get();
@@ -2042,9 +2051,9 @@ public final class MainActivity extends Activity {
     }
 
     private void showFlightStatus(Object value,String query,String search) {
-        if ("".equals(value)) { liveStatusOff=true; openExternal(search); return; }
+        if (value instanceof Boolean) { if ((Boolean) value) liveStatusOff=true; openExternal(search); return; }
         String body=value instanceof JSONObject?TripActions.liveStatus((JSONObject) value,ru()):String.valueOf(value);
-        if (body.isEmpty()) body=tr("Сервер прислал статус в неизвестном виде.","The server sent a status this version cannot read.");
+        if (body.isEmpty()) body=tr("Не удалось получить статус рейса от сервера.","The flight status could not be read from the server.");
         new AlertDialog.Builder(this).setTitle(query).setMessage(body)
                 .setPositiveButton(tr("Понятно","OK"),null)
                 .setNeutralButton(tr("Искать в интернете","Search the web"),(d,w)->openExternal(search)).show();

@@ -145,7 +145,8 @@ def _flight_status_service() -> flightstatus.Service | None:
     from app.flightstatus.aerodatabox import AeroDataBox
     return flightstatus.Service(AeroDataBox(
         api_key=settings.atlas_flight_status_api_key, base_url=settings.atlas_flight_status_base_url,
-        host=settings.atlas_flight_status_host, timeout=settings.atlas_flight_status_timeout_seconds))
+        host=settings.atlas_flight_status_host, timeout=settings.atlas_flight_status_timeout_seconds),
+        daily_budget=settings.atlas_flight_status_daily_limit)
 
 
 def create_app(*, store: SessionStore | None = None, clock: Callable[[], float] = time.monotonic,
@@ -521,11 +522,16 @@ def create_app(*, store: SessionStore | None = None, clock: Callable[[], float] 
             item = s.db.scalar(select(TripItem).where(
                 TripItem.trip_id == s.trip_id, TripItem.identity == str(key or ""), TripItem.kind == "flight"))
             details = dict(item.details or {}) if item is not None else None
+            departs = ((item.times or {}).get("departs") or {}) if item is not None else {}
             s.db.rollback()  # read only; release the transaction as the trip view does
         if details is None:
             return JSONResponse(status_code=404, content={"code": "flight_status_no_flight",
                                                           "message": "That flight is no longer in this trip."})
-        number, day = str(details.get("flight_number") or ""), str(details.get("service_date") or "")
+        # The date the flight leaves now: a schedule change moves "departs", while service_date
+        # stays as the anchor the booking was first identified by.
+        moved = departs.get("local") if isinstance(departs, dict) else None
+        number = str(details.get("flight_number") or "")
+        day = moved[:10] if isinstance(moved, str) and len(moved) >= 10 else str(details.get("service_date") or "")
         origin, destination = str(details.get("origin") or ""), str(details.get("destination") or "")
         if not flightstatus.valid_flight(number) or len(origin) != 3 or len(destination) != 3:
             return JSONResponse(status_code=409, content={
