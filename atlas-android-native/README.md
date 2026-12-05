@@ -252,3 +252,9 @@ trip deletion. Complete privacy/deployment and feature decisions before wider te
 - Server: the data service's answer is cached per flight number and day, failures are remembered for a minute, and a process-wide daily limit (`HOTELBOT_ATLAS_FLIGHT_STATUS_DAILY_LIMIT`, default 300) caps paid lookups. An answer with impossible times no longer produces a 500.
 - App: against a server without the route (plain 404/405) the button opens the web search as before; any other failure is shown with a "Search the web" button.
 - App: a quiet background refresh no longer rebuilds the screen while a text field has focus. The Notes hint says plainly that notes are not encrypted.
+
+## Atlas 0.5.5 — trip overview and checklist sets (source only)
+
+- Version `0.5.5`, versionCode `19`.
+- Trip shows a one-line overview under the title, e.g. "2 flights · 1 hotel · 3 nights" (`TripActions.overview`): counted from the trip's own bookings, cancelled ones left out, nights only from stays with both dates.
+- "Before you go" offers ready-made sets (beach, winter, business, with a child); a set adds only items not yet listed (`Checklist.addSet`).

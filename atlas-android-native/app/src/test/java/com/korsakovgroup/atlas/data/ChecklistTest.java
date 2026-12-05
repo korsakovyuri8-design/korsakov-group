@@ -18,6 +18,17 @@ public final class ChecklistTest {
         assertEquals(5, again.remaining());
     }
 
+    @Test public void readyMadeSetsAddOnlyWhatIsMissing() {
+        Checklist list = Checklist.starter(true);
+        assertEquals(4, Checklist.sets(true).length);
+        assertEquals(Checklist.sets(true).length, Checklist.sets(false).length);
+        assertEquals(5, list.addSet(0, true));
+        assertEquals(0, list.addSet(0, true));
+        assertEquals(10, list.items().size());
+        assertEquals(0, list.addSet(9, true));
+        for (int i = 1; i < 4; i++) assertEquals(5, list.addSet(i, false));
+    }
+
     @Test public void duplicatesEmptyLinesAndOverflowAreRefused() {
         Checklist list = Checklist.starter(false);
         assertFalse(list.add("insurance"));

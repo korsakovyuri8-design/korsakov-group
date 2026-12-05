@@ -49,6 +49,48 @@ public final class TripActions {
     private static String text(JSONObject o, String key) { return TripPresentation.text(o, key); }
     private static String tr(boolean ru, String russian, String english) { return ru ? russian : english; }
 
+    /** Russian plural: 1 рейс, 2 рейса, 5 рейсов. */
+    static String plural(long n, String one, String few, String many) {
+        long tens = Math.abs(n) % 100, units = Math.abs(n) % 10;
+        if (tens >= 11 && tens <= 14) return many;
+        if (units == 1) return one;
+        return units >= 2 && units <= 4 ? few : many;
+    }
+
+    /** "2 рейса · 1 отель · 3 ночи": what the trip holds, counted from its own bookings; cancelled
+     *  ones are left out and nights come only from stays that state both dates. "" for an empty trip. */
+    public static String overview(JSONObject trip, boolean ru) {
+        JSONArray items = TripPresentation.array(trip, "items");
+        int flights = 0, stays = 0, transfers = 0, tables = 0;
+        long nights = 0;
+        TimeZone utc = TimeZone.getTimeZone("UTC");
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null || cancelled(item)) continue;
+            String kind = text(item, "kind");
+            if ("flight".equals(kind)) flights++;
+            else if ("transfer".equals(kind)) transfers++;
+            else if ("restaurant".equals(kind)) tables++;
+            else if ("accommodation".equals(kind)) {
+                stays++;
+                JSONObject d = item.optJSONObject("detail");
+                if (d == null) continue;
+                long in = day(text(d.optJSONObject("check_in"), "date"), utc, 0);
+                long out = day(text(d.optJSONObject("check_out"), "date"), utc, 0);
+                if (in >= 0 && out > in && out - in <= 365L * 24 * HOUR) nights += (out - in) / (24 * HOUR);
+            }
+        }
+        List<String> parts = new ArrayList<>();
+        if (flights > 0) parts.add(flights + " " + (ru ? plural(flights, "рейс", "рейса", "рейсов") : flights == 1 ? "flight" : "flights"));
+        if (stays > 0) parts.add(stays + " " + (ru ? plural(stays, "отель", "отеля", "отелей") : stays == 1 ? "hotel" : "hotels"));
+        if (nights > 0) parts.add(nights + " " + (ru ? plural(nights, "ночь", "ночи", "ночей") : nights == 1 ? "night" : "nights"));
+        if (transfers > 0) parts.add(transfers + " " + (ru ? plural(transfers, "трансфер", "трансфера", "трансферов") : transfers == 1 ? "transfer" : "transfers"));
+        if (tables > 0) parts.add(tables + " " + (ru ? plural(tables, "ресторан", "ресторана", "ресторанов") : tables == 1 ? "restaurant" : "restaurants"));
+        StringBuilder out = new StringBuilder();
+        for (String part : parts) out.append(out.length() == 0 ? "" : " · ").append(part);
+        return out.toString();
+    }
+
     /** The detailed item behind a booking card, by its canonical key. */
     public static JSONObject item(JSONObject trip, String key) {
         if (trip == null || key == null || key.isEmpty()) return null;

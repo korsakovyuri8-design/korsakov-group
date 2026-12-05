@@ -163,6 +163,17 @@ public final class TripActionsTest {
         assertNull(TripActions.liveFlight(trip(hotel()), departs));
     }
 
+    @Test public void overviewCountsWhatTheTripHolds() throws Exception {
+        assertEquals("1 рейс · 1 отель · 3 ночи", TripActions.overview(trip(flight("confirmed"), hotel()), true));
+        assertEquals("1 hotel · 3 nights", TripActions.overview(trip(flight("cancelled"), hotel()), false));
+        assertEquals("2 flights", TripActions.overview(trip(flight("confirmed"), flight("confirmed")), false));
+        assertEquals("", TripActions.overview(trip(), true));
+        assertEquals("рейсов", TripActions.plural(11, "рейс", "рейса", "рейсов"));
+        assertEquals("рейса", TripActions.plural(22, "рейс", "рейса", "рейсов"));
+        assertEquals("рейс", TripActions.plural(101, "рейс", "рейса", "рейсов"));
+        assertEquals("рейсов", TripActions.plural(5, "рейс", "рейса", "рейсов"));
+    }
+
     @Test public void sharedSummaryLeavesOutBookingReferences() throws Exception {
         String text = TripActions.summary("Черногория", trip(flight("confirmed"), hotel()), true);
         assertTrue(text.startsWith("Черногория\nLondon → Kotor\n18–21 Oct 2026\n"));

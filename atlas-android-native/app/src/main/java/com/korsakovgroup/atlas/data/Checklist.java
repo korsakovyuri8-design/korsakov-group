@@ -33,6 +33,33 @@ public final class Checklist {
         return list;
     }
 
+    /** Names of the ready-made sets a traveller can add to a list, in display order. */
+    public static String[] sets(boolean ru) {
+        return ru ? new String[]{"Пляж", "Зима", "Командировка", "С ребёнком"}
+                : new String[]{"Beach", "Winter", "Business", "With a child"};
+    }
+
+    private static String[] readySet(int index, boolean ru) {
+        switch (index) {
+            case 0: return ru ? new String[]{"Купальник и плавки", "Солнцезащитный крем", "Головной убор и очки", "Шлёпанцы", "Аптечка"}
+                    : new String[]{"Swimwear", "Sunscreen", "Hat and sunglasses", "Flip-flops", "First-aid kit"};
+            case 1: return ru ? new String[]{"Тёплая куртка", "Шапка, шарф, перчатки", "Термобельё", "Непромокаемая обувь", "Крем от холода"}
+                    : new String[]{"Warm jacket", "Hat, scarf, gloves", "Thermal layers", "Waterproof shoes", "Cold-weather cream"};
+            case 2: return ru ? new String[]{"Ноутбук и зарядка", "Документы для встречи", "Деловая одежда", "Визитки", "Чеки для отчёта"}
+                    : new String[]{"Laptop and charger", "Meeting documents", "Business clothes", "Business cards", "Receipts for expenses"};
+            case 3: return ru ? new String[]{"Документы ребёнка", "Перекус и вода в дорогу", "Игрушки и книжка", "Сменная одежда", "Детская аптечка"}
+                    : new String[]{"Child's documents", "Snacks and water for the road", "Toys and a book", "Spare clothes", "Children's first-aid kit"};
+            default: return new String[0];
+        }
+    }
+
+    /** Adds the set's items that are not listed yet; returns how many were added. */
+    public int addSet(int index, boolean ru) {
+        int added = 0;
+        for (String name : readySet(index, ru)) if (add(name)) added++;
+        return added;
+    }
+
     /** Reads a stored list; anything malformed yields null so the caller can start afresh. */
     public static Checklist parse(String stored) {
         if (stored == null || stored.isEmpty()) return null;

@@ -695,7 +695,8 @@ public final class MainActivity extends Activity {
                         +"• Список дел «Перед поездкой» и личные заметки в конце экрана «Поездка».\n"
                         +"• Напоминание в день выезда из отеля.\n"
                         +"• Тёмное оформление: «Настройки» → «Оформление».\n"
-                        +"• Статус рейса учитывает перенос рейса на другую дату.\n"
+                        +"• Готовые наборы для списка дел: пляж, зима, командировка, с ребёнком.\n"
+                        +"• Краткая сводка поездки: сколько рейсов, отелей и ночей.\n"
                         +"• Нет документа — «Добавить вручную»; для пробы — «Вставить пример билета».\n"
                         +"• Поездку можно открыть на втором телефоне, переименовать и отправить текстом.\n\n"
                         +"Нашли ошибку? «Настройки» → «Сообщить о проблеме».",
@@ -706,7 +707,8 @@ public final class MainActivity extends Activity {
                         +"• A “Before you go” checklist and private notes at the end of the Trip screen.\n"
                         +"• A reminder on the day of hotel check-out.\n"
                         +"• Dark appearance: Settings → Appearance.\n"
-                        +"• Flight status follows a flight moved to another date.\n"
+                        +"• Ready-made checklist sets: beach, winter, business, with a child.\n"
+                        +"• A short trip overview: how many flights, hotels and nights.\n"
                         +"• No document? Add manually; to try it out, Paste a sample ticket.\n"
                         +"• Open a trip on a second phone, rename it, or share it as text.\n\n"
                         +"Found a problem? Settings → Report a problem."))
@@ -883,6 +885,8 @@ public final class MainActivity extends Activity {
             return;
         }
         heading(record.label);
+        String overview=TripActions.overview(record.trip,ru());
+        if (!overview.isEmpty()) add(body,text(overview,15,MUTED),0,10);
         cacheNote(record);
         // Route and free time already live under the Explore tab; avoid duplicate actions.
         List<TripPresentation.Booking> bookings=TripPresentation.bookings(record.trip,ru());
@@ -990,6 +994,23 @@ public final class MainActivity extends Activity {
             saveChecklist(record,list);state.keepScroll=true;redraw();state.keepScroll=false;
         }),0,0);
         add(body,box,0,8);
+        add(body,text(tr("Добавить готовый набор:","Add a ready-made set:"),13,MUTED),4,6);
+        String[] sets=Checklist.sets(ru());
+        for (int row=0;row<sets.length;row+=2) {
+            LinearLayout pair=horizontal();
+            for (int i=row;i<Math.min(row+2,sets.length);i++) {
+                final int index=i;
+                Button more=button(sets[i],false,()->{
+                    int added=list.addSet(index,ru());
+                    if (added==0) { Toast.makeText(this,tr("Этот набор уже в списке или список заполнен.","This set is already listed or the list is full."),Toast.LENGTH_SHORT).show(); return; }
+                    saveChecklist(record,list);state.keepScroll=true;redraw();state.keepScroll=false;
+                });
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);
+                if (i>row) lp.setMarginStart(dp(8));
+                pair.addView(more,lp);
+            }
+            add(body,pair,0,8);
+        }
         paragraph(tr("Список хранится только на этом телефоне.","The list is kept on this phone only."));
     }
 
