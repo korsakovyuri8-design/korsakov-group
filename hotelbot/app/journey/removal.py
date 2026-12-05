@@ -7,9 +7,9 @@ it, the issues raised about it and each source record that described nothing els
 are erased, as when a whole trip is deleted. What other items say is untouched.
 
 Consequences worth knowing:
-- Importing the same document again brings the booking back, because its source
-  record is gone. A document that also described another booking keeps its record,
-  so re-importing it will not restore only the removed part.
+- Every record of the item goes, later change and cancellation notices included.
+  Importing the original confirmation again therefore brings the booking back as
+  first confirmed; the later notices must be imported again as well.
 - Stated plans and guest statements are not removed here: other state is derived
   from them and they have their own editing routes.
 - A booking Atlas itself placed with a provider (it carries a transaction) is not

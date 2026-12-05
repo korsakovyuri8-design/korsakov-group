@@ -271,3 +271,10 @@ trip deletion. Complete privacy/deployment and feature decisions before wider te
 - Trip → "Whole trip to calendar": an `.ics` file (`TripActions.calendar`) with one event per timed, not cancelled booking — titles, times, places, no references or names. It is written to the private cache and lent read-only through `CaptureProvider` to the app the person picks; the file is cleared on the next fresh start.
 - Settings → Reminders: the second flight reminder can come 2, 3, 4 or 6 hours before departure (`Reminders.flightLead`).
 - Not verified on a device: which calendar apps accept the file through "open" rather than "share".
+
+## Atlas 0.6.1 — fixes after review of 0.6.0 (source only)
+
+- Version `0.6.1`, versionCode `22`.
+- Calendar file: an event's UID comes from the booking's key alone, so exporting again after a schedule change updates the event instead of adding a second one. The file is cleared when its trip is deleted or a booking removed, and an app lent an earlier export loses that access before a new file is written.
+- "This trip is over" is not shown while the trip holds anything Atlas cannot place on the clock: a stated plan, a stay without a check-out date, a time without a zone. A plan-only trip can be offered as the next one.
+- The removal dialog says that later change or cancellation notices are erased with the entry and must be imported again to restore it.

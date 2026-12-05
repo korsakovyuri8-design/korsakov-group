@@ -91,29 +91,44 @@ public final class TripActions {
         return out.toString();
     }
 
-    /** The last moment any booking of the trip refers to (an arrival, a pickup, a table, the end of the
+    /** The last moment any booking of the trip refers to (an arrival, a drop-off, a table, the end of the
      *  check-out day), or -1 when nothing in it is placed on the clock. Cancelled bookings are ignored. */
     public static long lastMoment(JSONObject trip, TimeZone device) {
         JSONArray items = TripPresentation.array(trip, "items");
         long last = -1;
         for (int i = 0; i < items.length(); i++) {
             JSONObject item = items.optJSONObject(i);
-            JSONObject d = item == null || cancelled(item) ? null : item.optJSONObject("detail");
-            if (d == null) continue;
-            last = Math.max(last, instant(d.optJSONObject("departs"), null));
-            last = Math.max(last, instant(d.optJSONObject("arrives"), null));
-            last = Math.max(last, instant(d.optJSONObject("pickup_at"), null));
-            last = Math.max(last, instant(d.optJSONObject("starts"), null));
-            long out = day(text(d.optJSONObject("check_out"), "date"), device, 23);
-            if (out >= 0) last = Math.max(last, out + HOUR);
+            if (item == null || cancelled(item)) continue;
+            last = Math.max(last, itemEnd(item, device));
         }
         return last;
     }
 
-    /** True once everything the trip holds ended more than half a day ago. A trip without timed
-     *  bookings (a stated plan, say) is never called finished. */
+    private static long itemEnd(JSONObject item, TimeZone device) {
+        JSONObject d = item.optJSONObject("detail");
+        if (d == null) return -1;
+        long last = -1;
+        for (String field : new String[]{"departs", "arrives", "pickup_at", "dropoff_at", "starts"}) {
+            last = Math.max(last, instant(d.optJSONObject(field), null));
+        }
+        long out = day(text(d.optJSONObject("check_out"), "date"), device, 23);
+        if (out >= 0) last = Math.max(last, out + HOUR);
+        return last;
+    }
+
+    /** True once everything the trip holds ended more than half a day ago. One entry that cannot be
+     *  placed on the clock — a stated plan, a stay without a check-out date, a time without a zone —
+     *  is enough to never call the trip finished: Atlas does not know that it is. */
     public static boolean finished(JSONObject trip, long now, TimeZone device) {
-        long last = lastMoment(trip, device);
+        JSONArray items = TripPresentation.array(trip, "items");
+        long last = -1;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null || cancelled(item)) continue;
+            long end = itemEnd(item, device);
+            if (end < 0) return false;
+            last = Math.max(last, end);
+        }
         return last >= 0 && last + 12 * HOUR < now;
     }
 
@@ -336,6 +351,17 @@ public final class TripActions {
         return new Event(title, where, begin, end, false);
     }
 
+    private static String digest(String value) {
+        try {
+            byte[] hash = java.security.MessageDigest.getInstance("SHA-256").digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder out = new StringBuilder();
+            for (int i = 0; i < 12; i++) out.append(String.format(Locale.US, "%02x", hash[i]));
+            return out.toString();
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            return Integer.toHexString(value.hashCode());
+        }
+    }
+
     private static String icsText(String value) {
         return value.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replaceAll("[\\r\\n]+", " ");
     }
@@ -378,7 +404,8 @@ public final class TripActions {
             Event event = event(item, title, null);
             if (event == null) continue;
             icsLine(out, "BEGIN:VEVENT");
-            icsLine(out, "UID:atlas-" + Integer.toHexString(key.hashCode()) + "-" + Long.toHexString(event.begin / 60_000L) + "@atlas.korsakovgroup.com");
+            // From the booking's key alone, so an export after a schedule change updates the same event.
+            icsLine(out, "UID:atlas-" + digest(key) + "@atlas.korsakovgroup.com");
             icsLine(out, "DTSTAMP:" + icsStamp(stamp, false));
             if (event.allDay) {
                 icsLine(out, "DTSTART;VALUE=DATE:" + icsStamp(event.begin, true));

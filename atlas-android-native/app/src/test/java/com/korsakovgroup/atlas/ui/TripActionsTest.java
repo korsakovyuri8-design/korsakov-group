@@ -185,6 +185,14 @@ public final class TripActionsTest {
         assertEquals(checkout, TripActions.lastMoment(trip(flight("confirmed"), hotel()), TASHKENT));
         assertEquals(-1, TripActions.lastMoment(trip(flight("cancelled")), TASHKENT));
         assertFalse(TripActions.finished(trip(flight("cancelled")), Long.MAX_VALUE / 2, TASHKENT));
+        // Anything Atlas cannot place on the clock keeps the trip open: a plan, a stay with no check-out.
+        JSONObject plan = new JSONObject().put("key", "plan|1").put("kind", "plan").put("status", "stated")
+                .put("detail", new JSONObject().put("place", "Tashkent"));
+        assertFalse(TripActions.finished(trip(flight("confirmed"), plan), arrives + 400 * HOUR, TASHKENT));
+        JSONObject open = hotel();
+        open.getJSONObject("detail").remove("check_out");
+        assertFalse(TripActions.finished(trip(flight("confirmed"), open), arrives + 400 * HOUR, TASHKENT));
+        assertTrue(TripActions.finished(trip(flight("confirmed"), hotel()), checkout + 13 * HOUR, TASHKENT));
     }
 
     @Test public void flightLeadFollowsTheSettingAndKeepsItsId() throws Exception {
@@ -208,6 +216,12 @@ public final class TripActionsTest {
         assertTrue(ics.contains("DTSTART;VALUE=DATE:20261018\r\nDTEND;VALUE=DATE:20261022\r\n"));
         assertTrue(ics.contains("LOCATION:Stari Grad 12\\, Kotor\r\n"));
         assertFalse(ics.contains("SECRET1"));
+        // The same booking keeps its UID when its time moves, so a calendar updates it instead of adding one.
+        JSONObject moved = flight("confirmed");
+        moved.getJSONObject("detail").put("departs", time("2026-10-19T09:15", "2026-10-19T08:15:00+00:00", "Europe/London"))
+                .put("arrives", time("2026-10-19T12:55", "2026-10-19T10:55:00+00:00", "Europe/Podgorica"));
+        String uid = ics.substring(ics.indexOf("UID:"), ics.indexOf("\r\n", ics.indexOf("UID:")));
+        assertTrue(TripActions.calendar(trip(moved), false, DEPARTS).contains(uid + "\r\n"));
         for (String line : ics.split("\r\n")) assertTrue(line.getBytes("UTF-8").length <= 75);
         assertEquals("", TripActions.calendar(trip(flight("cancelled")), true, DEPARTS));
     }

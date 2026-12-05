@@ -455,6 +455,6 @@
   "Remove from trip": "Убрать из поездки",
   "Remove": "Убрать",
   "Keep": "Оставить",
-  "Atlas erases this entry and its document from the trip. It does not cancel the ticket or booking with the airline or hotel. Importing the document again brings the entry back.": "Atlas сотрёт эту запись и её документ из поездки. Сам билет или бронь у перевозчика или отеля это не отменяет. Вернуть запись можно, импортировав документ ещё раз.",
+  "Atlas erases this entry and its documents from the trip, later change or cancellation notices included. It does not cancel the ticket or booking with the airline or hotel. To bring the entry back, import all of its documents again.": "Atlas сотрёт эту запись и её документы из поездки, включая более поздние уведомления об изменении или отмене. Сам билет или бронь у перевозчика или отеля это не отменяет. Чтобы вернуть запись, импортируйте заново все её документы.",
   "The entry could not be removed. Refresh the trip and try again.": "Не удалось убрать запись. Обновите поездку и попробуйте ещё раз."
 }

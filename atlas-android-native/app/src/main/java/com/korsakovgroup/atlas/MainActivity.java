@@ -243,7 +243,9 @@ public final class MainActivity extends Activity {
         // Queue a first-launch share while the encrypted trip list is loading.
         // Starting PDF metadata work before this load would leave loaded=false.
         if (savedInstanceState == null) {
-            CaptureProvider.clearCalendar(this); // a calendar file lent during an earlier run is no longer needed
+            // A calendar file lent during an earlier run is no longer needed; a fresh one may still be being read.
+            File lent=CaptureProvider.calendarFile(this);
+            if (lent.exists() && System.currentTimeMillis()-lent.lastModified()>10*60_000L) CaptureProvider.clearCalendar(this);
             showWhatsNew();
             readIncoming(getIntent());
         }
@@ -811,8 +813,10 @@ public final class MainActivity extends Activity {
             TripRecord ahead=null; long nearest=Long.MAX_VALUE;
             for (TripRecord other:state.trips) {
                 if (other.id.equals(record.id)) continue;
+                if (TripActions.finished(other.trip, System.currentTimeMillis(), TimeZone.getDefault())) continue;
                 long last=TripActions.lastMoment(other.trip, TimeZone.getDefault());
-                if (last<0 || TripActions.finished(other.trip, System.currentTimeMillis(), TimeZone.getDefault())) continue;
+                // A trip with dated bookings comes first; one that is only a plan is offered when nothing else is.
+                if (last<0) { if (ahead==null) ahead=other; continue; }
                 if (last<nearest) { nearest=last; ahead=other; }
             }
             if (ahead!=null) {
@@ -1353,21 +1357,23 @@ public final class MainActivity extends Activity {
     private void confirmRemove(TripRecord record,TripPresentation.Booking booking) {
         if (!canChange()) return;
         new AlertDialog.Builder(this).setTitle(tr("Убрать из поездки?","Remove from this trip?"))
-                .setMessage(booking.title+"\n\n"+tr("Atlas сотрёт эту запись и её документ из поездки на сервере и на телефоне. Сам билет или бронь у перевозчика или отеля это не отменяет. Вернуть запись можно, импортировав документ ещё раз.",
-                        "Atlas erases this entry and its document from the trip on the server and on this phone. It does not cancel the ticket or booking with the airline or hotel. Importing the document again brings the entry back."))
+                .setMessage(booking.title+"\n\n"+tr("Atlas сотрёт эту запись и её документ из поездки на сервере и на телефоне. Сам билет или бронь у перевозчика или отеля это не отменяет. Вместе с ней стираются и более поздние уведомления об изменении или отмене. Чтобы вернуть запись, импортируйте заново все её документы.",
+                        "Atlas erases this entry and its document from the trip on the server and on this phone. It does not cancel the ticket or booking with the airline or hotel. Later change or cancellation notices for it are erased too. To bring the entry back, import all of its documents again."))
                 .setNegativeButton(tr("Оставить","Keep"),null)
                 .setPositiveButton(tr("Убрать","Remove"),(d,w)->{
                     if (!canChange()) return;
                     final AtlasApi api=api();final TripStore store=state.store;final String key=booking.key;
+                    final Context app=getApplicationContext();
+                    final String unsure=tr("Не удалось подтвердить, что запись убрана. Обновите поездку и проверьте.","Atlas could not confirm the entry was removed. Refresh the trip and check.");
                     work(tr("Убираем запись…","Removing the entry…"),false,()->{
                         AtlasApi.Result result;
                         try { result=api.removeItem(record.session,key); }
                         catch (AtlasApi.ApiException failed) {
                             if (!failed.outcomeUncertain) throw failed;
                             // The reply was lost: say so plainly instead of the import wording.
-                            throw new AtlasApi.ApiException(failed.status,"remove_uncertain",false,
-                                    tr("Не удалось подтвердить, что запись убрана. Обновите поездку и проверьте.","Atlas could not confirm the entry was removed. Refresh the trip and check."));
+                            throw new AtlasApi.ApiException(failed.status,"remove_uncertain",false,unsure);
                         }
+                        CaptureProvider.clearCalendar(app); // an exported calendar file would still name the entry
                         return saveResponse(store,record.label,result);
                     },(s,saved)->{
                         applySaved(s,saved);
@@ -1455,6 +1461,10 @@ public final class MainActivity extends Activity {
         if (state.busy || record==null) return;
         String text=TripActions.calendar(record.trip,ru(),System.currentTimeMillis());
         if (text.isEmpty()) return;
+        // The address of the file never changes, so an app that was lent an earlier export loses that
+        // access before a new one, possibly of another trip, is written.
+        try { revokeUriPermission(CaptureProvider.calendarUri(this),Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+        catch (RuntimeException ignored) { /* nothing was lent */ }
         File target=CaptureProvider.calendarFile(this);
         File folder=target.getParentFile();
         if (folder!=null && !folder.isDirectory() && !folder.mkdirs()) { notice(tr("Не удалось подготовить файл календаря.","The calendar file could not be prepared."),true); return; }
@@ -2103,6 +2113,7 @@ public final class MainActivity extends Activity {
                         store.remove(record.id);
                         app.getSharedPreferences("atlas_checklists",MODE_PRIVATE).edit().remove(record.id).apply();
                         app.getSharedPreferences("atlas_notes",MODE_PRIVATE).edit().remove(record.id).apply();
+                        CaptureProvider.clearCalendar(app);
                         return store.list();
                     },(s,records)->{
                         s.trips=records;select(s,records.isEmpty()?null:records.get(0).id);

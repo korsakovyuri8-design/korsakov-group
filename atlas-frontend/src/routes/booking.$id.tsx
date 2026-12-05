@@ -94,7 +94,7 @@ function Detail() {
             </button>
           ) : (
             <div className="rounded-xl border border-border p-4 text-sm">
-              <p>{t("Atlas erases this entry and its document from the trip. It does not cancel the ticket or booking with the airline or hotel. Importing the document again brings the entry back.")}</p>
+              <p>{t("Atlas erases this entry and its documents from the trip, later change or cancellation notices included. It does not cancel the ticket or booking with the airline or hotel. To bring the entry back, import all of its documents again.")}</p>
               <div className="mt-3 flex gap-3">
                 <button
                   type="button"
