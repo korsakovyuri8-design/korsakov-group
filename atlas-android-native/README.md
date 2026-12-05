@@ -258,3 +258,8 @@ trip deletion. Complete privacy/deployment and feature decisions before wider te
 - Version `0.5.5`, versionCode `19`.
 - Trip shows a one-line overview under the title, e.g. "2 flights · 1 hotel · 3 nights" (`TripActions.overview`): counted from the trip's own bookings, cancelled ones left out, nights only from stays with both dates.
 - "Before you go" offers ready-made sets (beach, winter, business, with a child); a set adds only items not yet listed (`Checklist.addSet`).
+
+## Atlas 0.5.6 — a finished trip steps aside (source only)
+
+- Version `0.5.6`, versionCode `20`.
+- Today says "This trip is over" once everything in it ended more than twelve hours ago (`TripActions.finished`, from the last arrival, pickup, table or the end of the check-out day) and offers the saved trip that ends soonest among those not yet over, or "Start a new trip". A trip without timed bookings is never called finished. Nothing is deleted or hidden.

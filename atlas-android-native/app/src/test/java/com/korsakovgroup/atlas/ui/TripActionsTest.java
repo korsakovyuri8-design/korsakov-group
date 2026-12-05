@@ -174,6 +174,19 @@ public final class TripActionsTest {
         assertEquals("рейсов", TripActions.plural(5, "рейс", "рейса", "рейсов"));
     }
 
+    @Test public void aTripIsOverOnlyHalfADayAfterItsLastBooking() throws Exception {
+        JSONObject trip = trip(flight("confirmed"));
+        long arrives = DEPARTS + 160 * 60_000L;
+        assertEquals(arrives, TripActions.lastMoment(trip, TASHKENT));
+        assertFalse(TripActions.finished(trip, arrives + 11 * HOUR, TASHKENT));
+        assertTrue(TripActions.finished(trip, arrives + 13 * HOUR, TASHKENT));
+        // The stay ends with its check-out day: 24:00 on 21 October in Tashkent.
+        long checkout = 1792296000000L + 3 * 24 * HOUR + 15 * HOUR;
+        assertEquals(checkout, TripActions.lastMoment(trip(flight("confirmed"), hotel()), TASHKENT));
+        assertEquals(-1, TripActions.lastMoment(trip(flight("cancelled")), TASHKENT));
+        assertFalse(TripActions.finished(trip(flight("cancelled")), Long.MAX_VALUE / 2, TASHKENT));
+    }
+
     @Test public void sharedSummaryLeavesOutBookingReferences() throws Exception {
         String text = TripActions.summary("Черногория", trip(flight("confirmed"), hotel()), true);
         assertTrue(text.startsWith("Черногория\nLondon → Kotor\n18–21 Oct 2026\n"));

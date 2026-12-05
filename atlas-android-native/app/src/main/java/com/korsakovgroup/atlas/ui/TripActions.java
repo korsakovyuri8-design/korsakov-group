@@ -91,6 +91,32 @@ public final class TripActions {
         return out.toString();
     }
 
+    /** The last moment any booking of the trip refers to (an arrival, a pickup, a table, the end of the
+     *  check-out day), or -1 when nothing in it is placed on the clock. Cancelled bookings are ignored. */
+    public static long lastMoment(JSONObject trip, TimeZone device) {
+        JSONArray items = TripPresentation.array(trip, "items");
+        long last = -1;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            JSONObject d = item == null || cancelled(item) ? null : item.optJSONObject("detail");
+            if (d == null) continue;
+            last = Math.max(last, instant(d.optJSONObject("departs"), null));
+            last = Math.max(last, instant(d.optJSONObject("arrives"), null));
+            last = Math.max(last, instant(d.optJSONObject("pickup_at"), null));
+            last = Math.max(last, instant(d.optJSONObject("starts"), null));
+            long out = day(text(d.optJSONObject("check_out"), "date"), device, 23);
+            if (out >= 0) last = Math.max(last, out + HOUR);
+        }
+        return last;
+    }
+
+    /** True once everything the trip holds ended more than half a day ago. A trip without timed
+     *  bookings (a stated plan, say) is never called finished. */
+    public static boolean finished(JSONObject trip, long now, TimeZone device) {
+        long last = lastMoment(trip, device);
+        return last >= 0 && last + 12 * HOUR < now;
+    }
+
     /** The detailed item behind a booking card, by its canonical key. */
     public static JSONObject item(JSONObject trip, String key) {
         if (trip == null || key == null || key.isEmpty()) return null;

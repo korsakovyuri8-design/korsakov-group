@@ -697,6 +697,7 @@ public final class MainActivity extends Activity {
                         +"• Тёмное оформление: «Настройки» → «Оформление».\n"
                         +"• Готовые наборы для списка дел: пляж, зима, командировка, с ребёнком.\n"
                         +"• Краткая сводка поездки: сколько рейсов, отелей и ночей.\n"
+                        +"• Когда поездка завершена, «Сегодня» предлагает открыть следующую.\n"
                         +"• Нет документа — «Добавить вручную»; для пробы — «Вставить пример билета».\n"
                         +"• Поездку можно открыть на втором телефоне, переименовать и отправить текстом.\n\n"
                         +"Нашли ошибку? «Настройки» → «Сообщить о проблеме».",
@@ -709,6 +710,7 @@ public final class MainActivity extends Activity {
                         +"• Dark appearance: Settings → Appearance.\n"
                         +"• Ready-made checklist sets: beach, winter, business, with a child.\n"
                         +"• A short trip overview: how many flights, hotels and nights.\n"
+                        +"• When a trip is over, Today offers to open the next one.\n"
                         +"• No document? Add manually; to try it out, Paste a sample ticket.\n"
                         +"• Open a trip on a second phone, rename it, or share it as text.\n\n"
                         +"Found a problem? Settings → Report a problem."))
@@ -795,6 +797,25 @@ public final class MainActivity extends Activity {
         String route = TripPresentation.route(trip);
         heading(route.isEmpty() ? record.label : route);
         if (!str(trip,"dates").isEmpty()) paragraph(str(trip,"dates"));
+        if (TripActions.finished(trip, System.currentTimeMillis(), TimeZone.getDefault())) {
+            add(body,text(tr("Эта поездка завершена.","This trip is over."),17,INK),0,6);
+            TripRecord ahead=null; long nearest=Long.MAX_VALUE;
+            for (TripRecord other:state.trips) {
+                if (other.id.equals(record.id)) continue;
+                long last=TripActions.lastMoment(other.trip, TimeZone.getDefault());
+                if (last<0 || TripActions.finished(other.trip, System.currentTimeMillis(), TimeZone.getDefault())) continue;
+                if (last<nearest) { nearest=last; ahead=other; }
+            }
+            if (ahead!=null) {
+                final String next=ahead.id;
+                add(body,button(tr("Открыть следующую: ","Open the next one: ")+ahead.label,true,()->{
+                    if (!canChange()) return;
+                    select(state,next);state.notice="";state.lastMobility=null;state.mobilityPlanKey=null;redraw();
+                }),0,12);
+            } else {
+                add(body,button(tr("Начать новую поездку","Start a new trip"),false,this::newTrip),0,12);
+            }
+        }
         String countdown = TripActions.countdown(trip, System.currentTimeMillis(), ru());
         if (!countdown.isEmpty()) {
             add(body,text(countdown,17,INK),0,4);
