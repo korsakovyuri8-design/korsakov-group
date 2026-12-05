@@ -53,7 +53,7 @@ from app.config import get_settings
 from app.db.models import TripItem
 from app.llm.base import LLMProvider
 from app.jobs.queue import PermanentJobError, RetryableJobError
-from app.journey import ingest, plan_answers, route_planner
+from app.journey import ingest, plan_answers, removal, route_planner
 from app.mobility import marketplace as mobility_marketplace
 from app.trip import atlas_demo
 
@@ -554,6 +554,39 @@ def create_app(*, store: SessionStore | None = None, clock: Callable[[], float] 
                 "code": "flight_status_not_found",
                 "message": "The flight data service has no single matching flight for this booking."})
         return JSONResponse({"status": found.as_json(language.get())})
+
+    @app.post("/demo/item/remove")
+    async def item_remove(request: Request) -> JSONResponse:
+        """Erase one booking from the caller's trip at their request (app.journey.removal)."""
+        if (refused := limited(request, "import")) is not None:
+            return refused
+        try:
+            payload = json.loads(await request.body() or b"{}")
+        except ValueError:
+            return JSONResponse(status_code=400, content={"message": "Send JSON."})
+        payload = payload if isinstance(payload, dict) else {}
+        s = store.get(payload.get("session"))
+        if s is None:
+            return JSONResponse(status_code=404, content=ENDED)
+        key = str(payload.get("key") or "")
+        with s.lock:
+            try:
+                removed = removal.remove_item(s.db, s.trip_id, key)
+            except removal.NotRemovable:
+                s.db.rollback()
+                return JSONResponse(status_code=409, content={
+                    "code": "item_not_removable",
+                    "message": "This entry cannot be removed here."})
+            except Exception:
+                s.db.rollback()
+                raise
+            if not removed:
+                s.db.rollback()
+                return JSONResponse(status_code=404, content={
+                    "code": "item_not_found",
+                    "message": "That booking is no longer in this trip."})
+            s.db.commit()
+            return JSONResponse({"session": s.token, "removed": True, "trip": trip(s)})
 
     @app.post("/demo/plan/role")
     async def plan_role(request: Request) -> JSONResponse:

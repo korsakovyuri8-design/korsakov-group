@@ -86,6 +86,8 @@ _TEXT = {
     "Confirmed": "Подтверждено", "Cancelled": "Отменено", "Pending": "Ожидает подтверждения",
     "Live flight status is not connected on this server.": "Живой статус рейсов на этом сервере не подключён.",
     "That flight is no longer in this trip.": "Этого рейса больше нет в поездке.",
+    "That booking is no longer in this trip.": "Этой брони больше нет в поездке.",
+    "This entry cannot be removed here.": "Эту запись нельзя убрать таким способом.",
     "This booking does not name the flight and airports precisely enough for a live status.": "В брони недостаточно точно указаны рейс и аэропорты, чтобы запросить живой статус.",
     "Live status is available from two days before departure until the day after.": "Живой статус доступен за два дня до вылета и до следующего дня после него.",
     "The flight data service did not answer. Try again in a few minutes.": "Сервис данных о рейсах не ответил. Попробуйте через несколько минут.",

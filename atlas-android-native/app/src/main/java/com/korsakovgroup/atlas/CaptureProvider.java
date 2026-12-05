@@ -26,6 +26,22 @@ public final class CaptureProvider extends ContentProvider {
 
     static boolean owns(Context context, Uri uri) { return uri != null && uri(context).equals(uri); }
 
+    /** A second private file: the trip as a calendar file, lent read-only to the app the person picks. */
+    private static final String CALENDAR = "atlas-trip.ics";
+
+    static Uri calendarUri(Context context) {
+        return Uri.parse("content://" + context.getPackageName() + ".capture/" + CALENDAR);
+    }
+
+    static File calendarFile(Context context) { return new File(new File(context.getCacheDir(), "capture"), CALENDAR); }
+
+    static void clearCalendar(Context context) {
+        File file = calendarFile(context);
+        if (file.exists() && !file.delete()) file.deleteOnExit();
+    }
+
+    private static boolean isCalendar(Context context, Uri uri) { return uri != null && calendarUri(context).equals(uri); }
+
     static void clear(Context context) {
         File file = file(context);
         if (file.exists() && !file.delete()) file.deleteOnExit();
@@ -40,6 +56,11 @@ public final class CaptureProvider extends ContentProvider {
     @Override public boolean onCreate() { return true; }
 
     @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+        Context owner = getContext();
+        if (owner != null && isCalendar(owner, uri)) {
+            if (mode != null && mode.contains("w")) throw new FileNotFoundException("read only");
+            return ParcelFileDescriptor.open(calendarFile(owner), ParcelFileDescriptor.MODE_READ_ONLY);
+        }
         File file = target(uri);
         if (mode != null && mode.contains("w")) {
             File folder = file.getParentFile();
@@ -52,19 +73,23 @@ public final class CaptureProvider extends ContentProvider {
 
     @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String order) {
         Context context = getContext();
-        if (context == null || !owns(context, uri)) return null;
+        final boolean calendar = context != null && isCalendar(context, uri);
+        if (context == null || (!calendar && !owns(context, uri))) return null;
         String[] columns = projection == null ? new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE} : projection;
         MatrixCursor cursor = new MatrixCursor(columns, 1);
         Object[] row = new Object[columns.length];
         for (int i = 0; i < columns.length; i++) {
-            if (OpenableColumns.DISPLAY_NAME.equals(columns[i])) row[i] = NAME;
-            else if (OpenableColumns.SIZE.equals(columns[i])) row[i] = file(context).length();
+            if (OpenableColumns.DISPLAY_NAME.equals(columns[i])) row[i] = calendar ? CALENDAR : NAME;
+            else if (OpenableColumns.SIZE.equals(columns[i])) row[i] = (calendar ? calendarFile(context) : file(context)).length();
         }
         cursor.addRow(row);
         return cursor;
     }
 
-    @Override public String getType(Uri uri) { return "image/jpeg"; }
+    @Override public String getType(Uri uri) {
+        Context context = getContext();
+        return context != null && isCalendar(context, uri) ? "text/calendar" : "image/jpeg";
+    }
     @Override public Uri insert(Uri uri, ContentValues values) { return null; }
     @Override public int delete(Uri uri, String selection, String[] args) { return 0; }
     @Override public int update(Uri uri, ContentValues values, String selection, String[] args) { return 0; }

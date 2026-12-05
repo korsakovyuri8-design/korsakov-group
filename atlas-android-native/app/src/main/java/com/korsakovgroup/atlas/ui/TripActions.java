@@ -336,6 +336,73 @@ public final class TripActions {
         return new Event(title, where, begin, end, false);
     }
 
+    private static String icsText(String value) {
+        return value.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replaceAll("[\\r\\n]+", " ");
+    }
+
+    /** One content line, folded so that no physical line exceeds 75 octets (RFC 5545 §3.1). */
+    private static void icsLine(StringBuilder out, String line) {
+        int octets = 0;
+        for (int i = 0; i < line.length(); ) {
+            int point = line.codePointAt(i);
+            int size = point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+            if (octets + size > 73) { out.append("\r\n "); octets = 1; }
+            out.appendCodePoint(point);
+            octets += size;
+            i += Character.charCount(point);
+        }
+        out.append("\r\n");
+    }
+
+    private static String icsStamp(long at, boolean dateOnly) {
+        SimpleDateFormat format = new SimpleDateFormat(dateOnly ? "yyyyMMdd" : "yyyyMMdd'T'HHmmss'Z'", Locale.US);
+        format.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return format.format(new Date(at));
+    }
+
+    /**
+     * The whole trip as an iCalendar file: one event per booking whose time the server placed on the
+     * clock, cancelled ones left out. Titles, times and places only — no booking references or names.
+     * "" when the trip has nothing to put in a calendar.
+     */
+    public static String calendar(JSONObject trip, boolean ru, long stamp) {
+        JSONArray items = TripPresentation.array(trip, "items");
+        StringBuilder out = new StringBuilder();
+        int events = 0;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null || cancelled(item)) continue;
+            String key = text(item, "key");
+            String title = bookingTitle(trip, key);
+            if (title.isEmpty()) title = TripPresentation.kind(text(item, "kind"), ru);
+            Event event = event(item, title, null);
+            if (event == null) continue;
+            icsLine(out, "BEGIN:VEVENT");
+            icsLine(out, "UID:atlas-" + Integer.toHexString(key.hashCode()) + "-" + Long.toHexString(event.begin / 60_000L) + "@atlas.korsakovgroup.com");
+            icsLine(out, "DTSTAMP:" + icsStamp(stamp, false));
+            if (event.allDay) {
+                icsLine(out, "DTSTART;VALUE=DATE:" + icsStamp(event.begin, true));
+                icsLine(out, "DTEND;VALUE=DATE:" + icsStamp(event.end, true));
+            } else {
+                icsLine(out, "DTSTART:" + icsStamp(event.begin, false));
+                icsLine(out, "DTEND:" + icsStamp(event.end, false));
+            }
+            icsLine(out, "SUMMARY:" + icsText(event.title));
+            if (!event.location.isEmpty()) icsLine(out, "LOCATION:" + icsText(event.location));
+            icsLine(out, "END:VEVENT");
+            events++;
+        }
+        if (events == 0) return "";
+        StringBuilder file = new StringBuilder();
+        icsLine(file, "BEGIN:VCALENDAR");
+        icsLine(file, "VERSION:2.0");
+        icsLine(file, "PRODID:-//Korsakov Group//Atlas//EN");
+        icsLine(file, "CALSCALE:GREGORIAN");
+        file.append(out);
+        icsLine(file, "END:VCALENDAR");
+        return file.toString();
+    }
+
     private static void remind(List<Reminder> out, long now, String key, String tag, long at, String title, String text) {
         if (at <= now || title.isEmpty()) return;
         out.add(new Reminder((key + "|" + tag).hashCode(), at, title, text));
@@ -344,6 +411,19 @@ public final class TripActions {
     /** Local reminders for one saved trip. A time is used only when the server placed it on the clock;
      *  hotel check-in and check-out have a date alone, so they are announced at 09:00 and 08:00 on this phone. */
     public static List<Reminder> reminders(JSONObject trip, boolean ru, long now, TimeZone device) {
+        return reminders(trip, ru, now, device, 3);
+    }
+
+    /** Hours before departure the traveller may choose for the second flight reminder. */
+    public static final int[] FLIGHT_LEADS = {2, 3, 4, 6};
+
+    public static int flightLead(int wanted) {
+        for (int lead : FLIGHT_LEADS) if (lead == wanted) return lead;
+        return 3;
+    }
+
+    public static List<Reminder> reminders(JSONObject trip, boolean ru, long now, TimeZone device, int flightLead) {
+        final int lead = flightLead(flightLead);
         List<Reminder> out = new ArrayList<>();
         JSONArray items = TripPresentation.array(trip, "items");
         for (int i = 0; i < items.length(); i++) {
@@ -362,7 +442,9 @@ public final class TripActions {
                 String line = when.isEmpty() ? name : name + tr(ru, " · вылет в ", " · departs ") + when
                         + tr(ru, " (местное время)", " (local time)");
                 remind(out, now, key, "24h", at - 24 * HOUR, tr(ru, "Вылет завтра", "Flight tomorrow"), line);
-                remind(out, now, key, "3h", at - 3 * HOUR, tr(ru, "Вылет через 3 часа", "Flight in 3 hours"), line);
+                // The tag stays "3h" whatever the lead, so changing the setting moves the alarm instead of adding one.
+                remind(out, now, key, "3h", at - lead * HOUR, tr(ru, "Вылет через " + lead + " " + plural(lead, "час", "часа", "часов"),
+                        "Flight in " + lead + " hours"), line);
             } else if ("accommodation".equals(kind)) {
                 long at = day(text(d.optJSONObject("check_in"), "date"), device, 9);
                 String from = text(d.optJSONObject("check_in"), "from");

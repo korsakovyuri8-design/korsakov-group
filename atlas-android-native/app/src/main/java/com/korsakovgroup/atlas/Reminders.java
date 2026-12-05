@@ -39,6 +39,13 @@ final class Reminders {
 
     static boolean enabled(Context context) { return prefs(context).getBoolean("enabled", false); }
 
+    /** Hours before departure for the second flight reminder; 3 unless the traveller chose otherwise. */
+    static int flightLead(Context context) { return TripActions.flightLead(prefs(context).getInt("flight_lead", 3)); }
+
+    static void setFlightLead(Context context, int hours) {
+        prefs(context).edit().putInt("flight_lead", TripActions.flightLead(hours)).apply();
+    }
+
     static void setEnabled(Context context, boolean enabled) {
         prefs(context).edit().putBoolean("enabled", enabled).apply();
     }
@@ -79,7 +86,7 @@ final class Reminders {
         if (enabled(app) && trips != null) {
             List<TripActions.Reminder> all = new ArrayList<>();
             long now = System.currentTimeMillis();
-            for (TripRecord record : trips) all.addAll(TripActions.reminders(record.trip, ru, now, TimeZone.getDefault()));
+            for (TripRecord record : trips) all.addAll(TripActions.reminders(record.trip, ru, now, TimeZone.getDefault(), flightLead(app)));
             Collections.sort(all);
             for (TripActions.Reminder reminder : all) {
                 if (ids.size() >= TripActions.MAX_REMINDERS) break;

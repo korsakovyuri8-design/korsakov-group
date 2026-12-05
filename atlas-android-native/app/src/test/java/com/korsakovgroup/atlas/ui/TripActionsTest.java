@@ -187,6 +187,31 @@ public final class TripActionsTest {
         assertFalse(TripActions.finished(trip(flight("cancelled")), Long.MAX_VALUE / 2, TASHKENT));
     }
 
+    @Test public void flightLeadFollowsTheSettingAndKeepsItsId() throws Exception {
+        JSONObject trip = trip(flight("confirmed"));
+        List<TripActions.Reminder> three = TripActions.reminders(trip, true, DEPARTS - 48 * HOUR, TASHKENT, 3);
+        List<TripActions.Reminder> six = TripActions.reminders(trip, true, DEPARTS - 48 * HOUR, TASHKENT, 6);
+        assertEquals(DEPARTS - 6 * HOUR, six.get(1).at);
+        assertEquals("Вылет через 6 часов", six.get(1).title);
+        assertEquals("Вылет через 3 часа", three.get(1).title);
+        assertEquals(three.get(1).id, six.get(1).id);
+        assertEquals(DEPARTS - 3 * HOUR, TripActions.reminders(trip, false, 0, TASHKENT, 99).get(1).at);
+    }
+
+    @Test public void calendarFileHoldsTimedBookingsWithoutReferences() throws Exception {
+        JSONObject trip = trip(flight("confirmed"), hotel(), flight("cancelled"));
+        String ics = TripActions.calendar(trip, false, DEPARTS);
+        assertTrue(ics.startsWith("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"));
+        assertTrue(ics.endsWith("END:VCALENDAR\r\n"));
+        assertEquals(2, ics.split("BEGIN:VEVENT", -1).length - 1);
+        assertTrue(ics.contains("DTSTART:20261018T081500Z\r\nDTEND:20261018T105500Z\r\n"));
+        assertTrue(ics.contains("DTSTART;VALUE=DATE:20261018\r\nDTEND;VALUE=DATE:20261022\r\n"));
+        assertTrue(ics.contains("LOCATION:Stari Grad 12\\, Kotor\r\n"));
+        assertFalse(ics.contains("SECRET1"));
+        for (String line : ics.split("\r\n")) assertTrue(line.getBytes("UTF-8").length <= 75);
+        assertEquals("", TripActions.calendar(trip(flight("cancelled")), true, DEPARTS));
+    }
+
     @Test public void sharedSummaryLeavesOutBookingReferences() throws Exception {
         String text = TripActions.summary("Черногория", trip(flight("confirmed"), hotel()), true);
         assertTrue(text.startsWith("Черногория\nLondon → Kotor\n18–21 Oct 2026\n"));

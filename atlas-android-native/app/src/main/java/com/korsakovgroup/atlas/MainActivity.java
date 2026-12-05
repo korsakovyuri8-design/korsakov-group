@@ -64,7 +64,10 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.io.InputStream;
 import java.lang.ref.WeakReference;
 import java.text.DateFormat;
@@ -240,6 +243,7 @@ public final class MainActivity extends Activity {
         // Queue a first-launch share while the encrypted trip list is loading.
         // Starting PDF metadata work before this load would leave loaded=false.
         if (savedInstanceState == null) {
+            CaptureProvider.clearCalendar(this); // a calendar file lent during an earlier run is no longer needed
             showWhatsNew();
             readIncoming(getIntent());
         }
@@ -370,7 +374,8 @@ public final class MainActivity extends Activity {
         if ("document_permission_expired".equals(error.getMessage()) || "document_unavailable".equals(error.getMessage())) return tr(s, "Доступ к файлу потерян. Выберите файл ещё раз.", "Access to this file was lost. Select the file again.");
         if (error instanceof AtlasApi.ApiException) {
             AtlasApi.ApiException e = (AtlasApi.ApiException) error;
-            if (e.code != null && (e.code.startsWith("ocr_") || e.code.startsWith("image_") || "assist_unavailable".equals(e.code))) return e.getMessage();
+            if (e.code != null && (e.code.startsWith("ocr_") || e.code.startsWith("image_") || e.code.startsWith("item_")
+                    || "remove_uncertain".equals(e.code) || "assist_unavailable".equals(e.code))) return e.getMessage();
             if ("plan_date_invalid".equals(e.code)) {
                 return tr(s, "Не удалось сохранить дату. Выберите корректный день в календаре.",
                         "The date could not be saved. Choose a valid day in the calendar.");
@@ -698,6 +703,8 @@ public final class MainActivity extends Activity {
                         +"• Готовые наборы для списка дел: пляж, зима, командировка, с ребёнком.\n"
                         +"• Краткая сводка поездки: сколько рейсов, отелей и ночей.\n"
                         +"• Когда поездка завершена, «Сегодня» предлагает открыть следующую.\n"
+                        +"• Ошибочную запись можно убрать: «Детали» → «Убрать из поездки».\n"
+                        +"• «Вся поездка — в календарь» одним файлом и выбор времени напоминания о вылете.\n"
                         +"• Нет документа — «Добавить вручную»; для пробы — «Вставить пример билета».\n"
                         +"• Поездку можно открыть на втором телефоне, переименовать и отправить текстом.\n\n"
                         +"Нашли ошибку? «Настройки» → «Сообщить о проблеме».",
@@ -711,6 +718,8 @@ public final class MainActivity extends Activity {
                         +"• Ready-made checklist sets: beach, winter, business, with a child.\n"
                         +"• A short trip overview: how many flights, hotels and nights.\n"
                         +"• When a trip is over, Today offers to open the next one.\n"
+                        +"• A wrong entry can be removed: Details → Remove from trip.\n"
+                        +"• Whole trip to calendar as one file, and a choice of when the flight reminder comes.\n"
                         +"• No document? Add manually; to try it out, Paste a sample ticket.\n"
                         +"• Open a trip on a second phone, rename it, or share it as text.\n\n"
                         +"Found a problem? Settings → Report a problem."))
@@ -928,6 +937,10 @@ public final class MainActivity extends Activity {
         add(body,button(tr("Добавить бронирование", "Add a booking"),true,() -> showTab(IMPORT)),8,10);
         if (!bookings.isEmpty()) add(body,button(tr("Поделиться поездкой", "Share trip"),false,() -> shareTrip(record)),0,6);
         if (!bookings.isEmpty()) paragraph(tr("Отправляется короткий текст: названия и даты, без номеров брони и имён.","Sends a short text: titles and dates, without booking references or names."));
+        if (!TripActions.calendar(record.trip,ru(),0).isEmpty()) {
+            add(body,button(tr("Вся поездка — в календарь","Whole trip to calendar"),false,() -> exportCalendar(record)),0,6);
+            paragraph(tr("Atlas создаёт файл календаря (.ics) с названиями, временем и местами и передаёт его приложению, которое вы выберете. Номеров брони и имён в нём нет.","Atlas makes a calendar file (.ics) with titles, times and places and hands it to the app you choose. It holds no booking references or names."));
+        }
         JSONArray days=arr(record.trip,"days");
         if (days.length()>0) section(tr("План по дням", "Day by day"));
         for (int i=0;i<days.length();i++) {
@@ -1329,9 +1342,39 @@ public final class MainActivity extends Activity {
         }
         if (actions>0) add(content,text(tr("Карта, маршрут и календарь открываются в приложениях телефона: туда передаётся только адрес или время этой записи. Статус рейса Atlas запрашивает через свой сервер у сервиса данных о рейсах (номер рейса, дата и аэропорты); если сервис не подключён, открывается поиск в браузере.",
                 "The map, directions and calendar open in apps on this phone: only this entry's address or time is passed on. Flight status is requested through the Atlas server from a flight data service (flight number, date and airports); when no service is connected, a browser search opens instead."),12,MUTED),4,0);
+        if (!booking.plan && !booking.key.isEmpty() && record!=null) {
+            add(content,button(tr("Убрать из поездки","Remove from trip"),false,()->{shown[0].dismiss();confirmRemove(record,booking);}),18,0);
+        }
         ScrollView scroller=new ScrollView(this); scroller.addView(content);
         shown[0]=new AlertDialog.Builder(this).setTitle(booking.title).setView(scroller)
                 .setPositiveButton(tr("Закрыть", "Close"),null).show();
+    }
+
+    private void confirmRemove(TripRecord record,TripPresentation.Booking booking) {
+        if (!canChange()) return;
+        new AlertDialog.Builder(this).setTitle(tr("Убрать из поездки?","Remove from this trip?"))
+                .setMessage(booking.title+"\n\n"+tr("Atlas сотрёт эту запись и её документ из поездки на сервере и на телефоне. Сам билет или бронь у перевозчика или отеля это не отменяет. Вернуть запись можно, импортировав документ ещё раз.",
+                        "Atlas erases this entry and its document from the trip on the server and on this phone. It does not cancel the ticket or booking with the airline or hotel. Importing the document again brings the entry back."))
+                .setNegativeButton(tr("Оставить","Keep"),null)
+                .setPositiveButton(tr("Убрать","Remove"),(d,w)->{
+                    if (!canChange()) return;
+                    final AtlasApi api=api();final TripStore store=state.store;final String key=booking.key;
+                    work(tr("Убираем запись…","Removing the entry…"),false,()->{
+                        AtlasApi.Result result;
+                        try { result=api.removeItem(record.session,key); }
+                        catch (AtlasApi.ApiException failed) {
+                            if (!failed.outcomeUncertain) throw failed;
+                            // The reply was lost: say so plainly instead of the import wording.
+                            throw new AtlasApi.ApiException(failed.status,"remove_uncertain",false,
+                                    tr("Не удалось подтвердить, что запись убрана. Обновите поездку и проверьте.","Atlas could not confirm the entry was removed. Refresh the trip and check."));
+                        }
+                        return saveResponse(store,record.label,result);
+                    },(s,saved)->{
+                        applySaved(s,saved);
+                        s.lastMobility=null;s.mobilityPlanKey=null;
+                        s.notice=tr(s,"Запись убрана из поездки.","The entry was removed from the trip.");
+                    });
+                }).show();
     }
 
     /** A plan the traveller types in. It travels the same import path as text and stays "stated by you". */
@@ -1405,6 +1448,27 @@ public final class MainActivity extends Activity {
         if (!event.location.isEmpty()) intent.putExtra(CalendarContract.Events.EVENT_LOCATION,event.location);
         try { startActivity(intent); }
         catch (ActivityNotFoundException error) {notice(tr("На телефоне нет приложения календаря.","No calendar app is installed."),true);}
+    }
+
+    /** Writes the trip as an .ics file in the private cache and lends it, read-only, to one app. */
+    private void exportCalendar(TripRecord record) {
+        if (state.busy || record==null) return;
+        String text=TripActions.calendar(record.trip,ru(),System.currentTimeMillis());
+        if (text.isEmpty()) return;
+        File target=CaptureProvider.calendarFile(this);
+        File folder=target.getParentFile();
+        if (folder!=null && !folder.isDirectory() && !folder.mkdirs()) { notice(tr("Не удалось подготовить файл календаря.","The calendar file could not be prepared."),true); return; }
+        try (FileOutputStream output=new FileOutputStream(target)) { output.write(text.getBytes(StandardCharsets.UTF_8)); }
+        catch (IOException error) { notice(tr("Не удалось подготовить файл календаря.","The calendar file could not be prepared."),true); return; }
+        Uri uri=CaptureProvider.calendarUri(this);
+        Intent view=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"text/calendar").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        view.setClipData(ClipData.newRawUri("",uri));
+        try { startActivity(view); return; }
+        catch (ActivityNotFoundException none) { /* no calendar app opens such files: offer to send the file instead */ }
+        Intent send=new Intent(Intent.ACTION_SEND).setType("text/calendar").putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        send.setClipData(ClipData.newRawUri("",uri));
+        try { startActivity(Intent.createChooser(send,tr("Файл календаря","Calendar file"))); }
+        catch (ActivityNotFoundException error) {notice(tr("На телефоне нет приложения, которое принимает файл календаря.","No app on this phone accepts a calendar file."),true);}
     }
 
     private void shareTrip(TripRecord record) {
@@ -1913,10 +1977,27 @@ public final class MainActivity extends Activity {
         }
         section(tr("Напоминания","Reminders"));
         boolean reminders=Reminders.enabled(this);
-        paragraph(tr("За сутки и за 3 часа до вылета, утром в день заезда, за час до трансфера и за 2 часа до ресторана. Считаются на этом телефоне по сохранённым поездкам; о задержках и изменениях рейса Atlas не узнаёт.",
-                "A day and 3 hours before a flight, on the morning of a check-in, an hour before a transfer and 2 hours before a restaurant. Worked out on this phone from saved trips; Atlas does not learn about delays or flight changes."));
+        final int lead=Reminders.flightLead(this);
+        paragraph(tr("За сутки и за "+lead+" ч до вылета, утром в дни заезда и выезда, за час до трансфера и за 2 часа до ресторана. Считаются на этом телефоне по сохранённым поездкам; о задержках и изменениях рейса Atlas не узнаёт.",
+                "A day and "+lead+" hours before a flight, on the mornings of check-in and check-out, an hour before a transfer and 2 hours before a restaurant. Worked out on this phone from saved trips; Atlas does not learn about delays or flight changes."));
         if (reminders && !Reminders.permitted(this)) paragraph(tr("Сейчас уведомления Atlas запрещены в настройках телефона.","Notifications for Atlas are currently blocked in the phone settings."));
-        add(body,button(reminders?tr("Выключить напоминания","Turn reminders off"):tr("Включить напоминания","Turn reminders on"),!reminders,this::toggleReminders),0,20);
+        add(body,button(reminders?tr("Выключить напоминания","Turn reminders off"):tr("Включить напоминания","Turn reminders on"),!reminders,this::toggleReminders),0,reminders?10:20);
+        if (reminders) {
+            add(body,text(tr("Второе напоминание о вылете — за:","Second flight reminder — before departure:"),13,MUTED),0,6);
+            LinearLayout leads=horizontal();
+            for (int i=0;i<TripActions.FLIGHT_LEADS.length;i++) {
+                final int hours=TripActions.FLIGHT_LEADS[i];
+                Button choice=button(hours+tr(" ч"," h"),hours==lead,()->{
+                    if (state.busy || !state.loaded) return;
+                    Reminders.setFlightLead(this,hours);syncReminders(state);
+                    state.keepScroll=true;redraw();state.keepScroll=false;
+                });
+                LinearLayout.LayoutParams cell=new LinearLayout.LayoutParams(0,dp(48),1);
+                if (i>0) cell.setMarginStart(dp(8));
+                leads.addView(choice,cell);
+            }
+            add(body,leads,0,20);
+        }
         section(tr("О приложении","About"));
         paragraph(tr("Atlas хранит зашифрованную копию поездок на устройстве. Импорт и обновление используют сервер Atlas. Изменения бронирований не проверяются автоматически.",
                 "Atlas stores an encrypted copy of trips on this device. Importing and refreshing use the Atlas server. Booking changes are not checked automatically."));

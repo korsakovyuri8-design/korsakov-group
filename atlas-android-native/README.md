@@ -263,3 +263,11 @@ trip deletion. Complete privacy/deployment and feature decisions before wider te
 
 - Version `0.5.6`, versionCode `20`.
 - Today says "This trip is over" once everything in it ended more than twelve hours ago (`TripActions.finished`, from the last arrival, pickup, table or the end of the check-out day) and offers the saved trip that ends soonest among those not yet over, or "Start a new trip". A trip without timed bookings is never called finished. Nothing is deleted or hidden.
+
+## Atlas 0.6.0 — remove a booking, whole-trip calendar file, reminder time (source only)
+
+- Version `0.6.0`, versionCode `21`.
+- Details → "Remove from trip" (`AtlasApi.removeItem`, `POST /demo/item/remove`). This is a real deletion on the server (`hotelbot/app/journey/removal.py`): the item, its observations, issues about it and each source record that described nothing else. It does not cancel anything with the provider. Importing the same document again brings the entry back, unless that document also described another booking that is still in the trip. Stated plans and bookings Atlas placed itself are not removable this way.
+- Trip → "Whole trip to calendar": an `.ics` file (`TripActions.calendar`) with one event per timed, not cancelled booking — titles, times, places, no references or names. It is written to the private cache and lent read-only through `CaptureProvider` to the app the person picks; the file is cleared on the next fresh start.
+- Settings → Reminders: the second flight reminder can come 2, 3, 4 or 6 hours before departure (`Reminders.flightLead`).
+- Not verified on a device: which calendar apps accept the file through "open" rather than "share".

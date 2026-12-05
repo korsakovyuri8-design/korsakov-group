@@ -166,6 +166,23 @@ public final class AtlasApi {
         }
     }
 
+    /**
+     * Erases one booking from the trip on the server at the traveller's explicit request and returns
+     * the trip as it is afterwards. Never retried automatically.
+     */
+    public Result removeItem(String session, String key) throws IOException {
+        requireToken(session, defaultLanguage);
+        if (key == null || key.isEmpty() || key.length() > 512) throw error(404, "item_not_found", false, defaultLanguage);
+        try {
+            JSONObject payload = new JSONObject().put("session", session).put("key", key);
+            return result(request("POST", "/demo/item/remove", payload.toString().getBytes(StandardCharsets.UTF_8),
+                    "application/json; charset=utf-8", session, defaultLanguage, defaultTimezone, false),
+                    session, false, defaultLanguage);
+        } catch (JSONException invalid) {
+            throw error(400, "invalid_text", false, defaultLanguage);
+        }
+    }
+
     public void deleteTrip(String session) throws IOException {
         deleteTrip(session, defaultLanguage);
     }
@@ -373,6 +390,7 @@ public final class AtlasApi {
                 || "flight_status_unavailable".equals(code) || "flight_status_no_flight".equals(code)
                 || "flight_status_not_identified".equals(code) || "flight_status_window".equals(code)
                 || "flight_status_failed".equals(code) || "flight_status_not_found".equals(code)
+                || "item_not_found".equals(code) || "item_not_removable".equals(code)
                 || "plan_date_invalid".equals(code);
     }
 
@@ -410,6 +428,9 @@ public final class AtlasApi {
             case "flight_status_window": message = ru ? "Живой статус доступен за два дня до вылета и до следующего дня после него." : "Live status is available from two days before departure until the day after."; break;
             case "flight_status_failed": message = ru ? "Сервис данных о рейсах не ответил. Повторите через несколько минут." : "The flight data service did not answer. Try again in a few minutes."; break;
             case "flight_status_not_found": message = ru ? "Сервис данных о рейсах не нашёл однозначно подходящий рейс для этой брони." : "The flight data service has no single matching flight for this booking."; break;
+            case "item_not_found": message = ru ? "Этой брони уже нет в поездке. Обновите поездку." : "That booking is no longer in this trip. Refresh the trip."; break;
+            case "item_not_removable": message = ru ? "Эту запись нельзя убрать таким способом." : "This entry cannot be removed here."; break;
+            case "remove_uncertain": message = ru ? "Не удалось подтвердить, что бронь убрана. Обновите поездку и проверьте." : "Atlas could not confirm the booking was removed. Refresh the trip and check."; break;
             case "invalid_response": case "redirect_refused":
                 message = ru ? "Сервис вернул неподходящий ответ. Результат не подтверждён." : "The service returned an unexpected response. The result is unconfirmed."; break;
             case "reset_unconfirmed": message = ru ? "Удаление не подтверждено. Доступ к поездке сохранён." : "Deletion was not confirmed. Access to this trip is kept."; break;
