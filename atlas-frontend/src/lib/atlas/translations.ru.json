@@ -451,5 +451,10 @@
   "Atlas keeps stated plans, confirmed bookings and transport gaps separate. Opening a partner link does not book a transfer or confirm that a provider serves this route. Review the external offer and terms before paying; rely on the provider’s confirmation for booking status.": "Atlas различает планы, подтверждённые брони и недостающий транспорт. Переход по партнёрской ссылке не бронирует трансфер и не подтверждает обслуживание маршрута. До оплаты изучите предложение и условия. Статус брони определяется подтверждением поставщика.",
   "This trip changed in another window. Wait for it to reload.": "Поездка изменилась в другом окне. Дождитесь её обновления.",
   "Privacy policy": "Политика конфиденциальности",
-  "To calculate the route, Atlas sends the start and destination coordinates to OSRM. Ticket and booking text is not sent to that service.": "Для расчёта Atlas отправит координаты начала и конца маршрута сервису OSRM. Текст билетов и бронирований туда не передаётся."
+  "To calculate the route, Atlas sends the start and destination coordinates to OSRM. Ticket and booking text is not sent to that service.": "Для расчёта Atlas отправит координаты начала и конца маршрута сервису OSRM. Текст билетов и бронирований туда не передаётся.",
+  "Remove from trip": "Убрать из поездки",
+  "Remove": "Убрать",
+  "Keep": "Оставить",
+  "Atlas erases this entry and its document from the trip. It does not cancel the ticket or booking with the airline or hotel. Importing the document again brings the entry back.": "Atlas сотрёт эту запись и её документ из поездки. Сам билет или бронь у перевозчика или отеля это не отменяет. Вернуть запись можно, импортировав документ ещё раз.",
+  "The entry could not be removed. Refresh the trip and try again.": "Не удалось убрать запись. Обновите поездку и попробуйте ещё раз."
 }

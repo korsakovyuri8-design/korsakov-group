@@ -1,5 +1,8 @@
 import { t } from "@/lib/atlas/i18n";
-import { createFileRoute, Link, notFound } from "@tanstack/react-router";
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
+import { canRemoveBooking, removeBooking } from "@/lib/atlas/api";
 import { ArrowLeft, FileText } from "lucide-react";
 import { prefetchTrips } from "@/lib/atlas/scenario";
 import { kindIcon } from "@/components/atlas/Timeline";
@@ -30,6 +33,11 @@ export const Route = createFileRoute("/booking/$id")({
 function Detail() {
   const { id } = Route.useParams();
   const { trip } = useAtlas();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [asking, setAsking] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [failed, setFailed] = useState(false);
   const item = [...trip.items, ...(trip.bookings ?? [])].find((i) => i.id === id);
   if (!item) return <p className="p-10">{t("This booking isn’t part of the trip in its current state.")}</p>;
   const Icon = kindIcon[item.kind];
@@ -77,6 +85,42 @@ function Detail() {
           <div key={t(f.label)} className="flex justify-between gap-4 py-3"><dt className="text-muted-foreground">{t(f.label)}</dt><dd className="min-w-0 break-words text-right font-medium">{f.label === t("Status") ? t(f.value) : f.value}</dd></div>
         ))}
       </dl>
+
+      {canRemoveBooking && item.isBooking && item.key && (
+        <section className="mt-8" aria-label={t("Remove from trip")}>
+          {!asking ? (
+            <button type="button" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground" onClick={() => { setFailed(false); setAsking(true); }}>
+              {t("Remove from trip")}
+            </button>
+          ) : (
+            <div className="rounded-xl border border-border p-4 text-sm">
+              <p>{t("Atlas erases this entry and its document from the trip. It does not cancel the ticket or booking with the airline or hotel. Importing the document again brings the entry back.")}</p>
+              <div className="mt-3 flex gap-3">
+                <button
+                  type="button"
+                  disabled={removing}
+                  className="rounded-lg border border-border px-3 py-2 font-medium disabled:opacity-60"
+                  onClick={async () => {
+                    setRemoving(true);
+                    setFailed(false);
+                    try {
+                      await removeBooking(qc, item.key!);
+                      await navigate({ to: "/trip" });
+                    } catch {
+                      setFailed(true);
+                      setRemoving(false);
+                    }
+                  }}
+                >
+                  {t("Remove")}
+                </button>
+                <button type="button" disabled={removing} className="px-3 py-2 text-muted-foreground" onClick={() => setAsking(false)}>{t("Keep")}</button>
+              </div>
+              {failed && <p role="alert" className="mt-3 text-attention">{t("The entry could not be removed. Refresh the trip and try again.")}</p>}
+            </div>
+          )}
+        </section>
+      )}
 
       {item.source && (
         <p className="mt-6 flex items-center gap-2 text-xs text-muted-foreground">

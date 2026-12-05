@@ -46,6 +46,8 @@ export interface BookingSource {
 
 export interface TripItem {
   id: string;
+  /** The server's canonical key for a real booking; absent for gaps, free time and older responses. */
+  key?: string | undefined;
   kind: ItemKind;
   status: ItemStatus;
   /** True for real bookings (open a detail page); false for gaps and free time. */
@@ -443,6 +445,8 @@ export interface AtlasProvider {
   answerPlanDate?: ((planKey: string, value: string) => Promise<AtlasState>) | undefined;
   /** Save whether this stated plan needs an overnight stay. */
   answerStayIntent?: ((planKey: string, value: boolean) => Promise<AtlasState>) | undefined;
+  /** Erase one booking from the trip on the server at the traveller's request. */
+  removeBooking?: ((key: string) => Promise<AtlasState>) | undefined;
   /** Save the traveller-stated origin for this plan. */
   answerOrigin?: ((planKey: string, origin: string) => Promise<AtlasState>) | undefined;
   answerArrivalTime?: ((planKey: string, value: string) => Promise<AtlasState>) | undefined;

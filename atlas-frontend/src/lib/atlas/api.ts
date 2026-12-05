@@ -76,6 +76,18 @@ export const answerPlanDate = async (
 };
 
 
+export const canRemoveBooking = !!provider.removeBooking;
+
+/** Erase one booking; resolves to undefined when the active provider cannot do it. */
+export const removeBooking = async (qc: QueryClient, key: string) => {
+  const stateKey = atlasQuery().queryKey;
+  if (!provider.removeBooking) return undefined;
+
+  const state = await provider.removeBooking(key);
+  putState(qc, stateKey, state);
+  return state;
+};
+
 export const answerStayIntent = async (
   qc: QueryClient,
   planKey: string,

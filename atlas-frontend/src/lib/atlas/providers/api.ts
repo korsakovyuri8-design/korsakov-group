@@ -823,6 +823,19 @@ export const ApiAtlasProvider: AtlasProvider = {
     return rememberTrip(mapTrip(data["trip"]));
   },
 
+  async removeBooking(key: string) {
+    const s = session.get();
+    if (!s) return empty("none");
+
+    const data = await request<Obj>("/demo/item/remove", {
+      method: "POST",
+      body: JSON.stringify({ session: s, key }),
+    });
+
+    session.set(data["session"]);
+    return rememberTrip(mapTrip(data["trip"]));
+  },
+
   async answerStayIntent(planKey: string, value: boolean) {
     const s = session.get();
     if (!s) return empty("none");
