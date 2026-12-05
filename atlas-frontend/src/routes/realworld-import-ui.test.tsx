@@ -12,7 +12,7 @@ const ui = vi.hoisted(() => ({ state: undefined as AtlasState | undefined, booki
 vi.mock("@/lib/atlas/api", async () => {
   const { ApiAtlasProvider } = await import("@/lib/atlas/providers/api");
   return {
-    isLive: true, canStartSample: false, sampleImportText: undefined, scenarioOptions: [], atlasQuery: vi.fn(), startSample: vi.fn(),
+    isLive: true, canStartSample: false, canRemoveBooking: false, removeBooking: vi.fn(), sampleImportText: undefined, scenarioOptions: [], atlasQuery: vi.fn(), startSample: vi.fn(),
     importBooking: async (_client: QueryClient, input: ImportInput) => {
       const result = await ApiAtlasProvider.importBooking(input);
       if (result.ok) ui.state = result.state;
@@ -24,6 +24,7 @@ vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (config: object) => ({ ...config, useParams: () => ({ id: ui.bookingId }) }),
   Link: ({ to, params, children, ...props }: { to: string; params?: { id: string }; children: ReactNode }) => <a href={params ? to.replace("$id", params.id) : to} {...props}>{children}</a>,
   notFound: () => new Error("not found"),
+  useNavigate: () => vi.fn(),
 }));
 vi.mock("@/components/atlas/status", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/components/atlas/status")>(),
