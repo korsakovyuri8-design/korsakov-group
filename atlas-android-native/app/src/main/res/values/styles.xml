@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AtlasNativeTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+    <!-- The launch theme; values-night gives it the dark colours so a dark phone does not flash white. -->
+    <style name="AtlasNativeTheme" parent="AtlasNativeThemeLight" />
+
+    <style name="AtlasNativeThemeLight" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">#073B4C</item>
         <item name="android:windowBackground">#FAF7F0</item>
@@ -8,6 +11,17 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:statusBarColor">#FAF7F0</item>
         <item name="android:navigationBarColor">#FAF7F0</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+
+    <style name="AtlasNativeThemeDark" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#9CC4CF</item>
+        <item name="android:windowBackground">#10181C</item>
+        <item name="android:colorBackground">#10181C</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">#10181C</item>
+        <item name="android:navigationBarColor">#10181C</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
 </resources>

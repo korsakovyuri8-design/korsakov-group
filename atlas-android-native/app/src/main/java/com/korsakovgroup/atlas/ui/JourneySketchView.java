@@ -13,11 +13,14 @@ import java.util.List;
 public final class JourneySketchView extends View {
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final List<String> stops=new ArrayList<>();
-    private final int navy=Color.rgb(14,47,59);
-    private final int warm=Color.rgb(247,244,236);
-    private final int muted=Color.rgb(103,112,113);
+    private final int navy, warm, muted, halo;
     public JourneySketchView(Context context, List<String> values) {
+        this(context, values, Color.rgb(14,47,59), Color.rgb(247,244,236), Color.rgb(103,112,113), Color.WHITE);
+    }
+    /** Colours follow the screen's palette: ink for stops and names, a panel behind, muted numbers. */
+    public JourneySketchView(Context context, List<String> values, int ink, int panel, int quiet, int ring) {
         super(context);
+        navy=ink; warm=panel; muted=quiet; halo=ring;
         stops.addAll(values);
         setContentDescription("Journey overview, schematic only, not to scale");
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
@@ -43,7 +46,7 @@ public final class JourneySketchView extends View {
         for(int i=0;i<visible;i++) {
             int index=visible==1?0:(int)Math.round(i*(n-1d)/(visible-1));
             float x=visible==1?getWidth()*.5f:left+(right-left)*i/(visible-1f);
-            paint.setColor(Color.WHITE);c.drawCircle(x,y,7*d,paint);
+            paint.setColor(halo);c.drawCircle(x,y,7*d,paint);
             paint.setColor(navy);c.drawCircle(x,y,4*d,paint);
             String label=stops.get(index);
             if(label.length()>15)label=label.substring(0,14)+"…";

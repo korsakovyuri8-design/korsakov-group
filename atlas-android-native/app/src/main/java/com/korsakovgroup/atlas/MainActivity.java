@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -78,13 +79,35 @@ import java.util.concurrent.Executors;
 
 /** Real Android views over the Atlas JSON API. No browser or WebView renders the app. */
 public final class MainActivity extends Activity {
-    private static final int BACKGROUND = Color.rgb(247, 244, 236);
-    private static final int INK = Color.rgb(14, 47, 59);
-    private static final int MUTED = Color.rgb(100, 112, 113);
-    private static final int SURFACE = Color.rgb(255, 253, 248);
-    private static final int LINE = Color.rgb(221, 219, 207);
-    private static final int SELECTED = Color.rgb(235, 233, 221);
-    private static final int ERROR = Color.rgb(145, 52, 42);
+    // The palette is semantic (ink on surface), so the dark set is the same roles with other values.
+    // Set in onCreate before any view is built; only the main thread reads or writes it.
+    private static int BACKGROUND, INK, MUTED, SURFACE, LINE, SELECTED, ERROR;
+    private static boolean night;
+
+    private static void palette(boolean dark) {
+        night = dark;
+        BACKGROUND = dark ? Color.rgb(16, 24, 28) : Color.rgb(247, 244, 236);
+        INK = dark ? Color.rgb(232, 236, 232) : Color.rgb(14, 47, 59);
+        MUTED = dark ? Color.rgb(160, 170, 170) : Color.rgb(100, 112, 113);
+        SURFACE = dark ? Color.rgb(26, 36, 41) : Color.rgb(255, 253, 248);
+        LINE = dark ? Color.rgb(52, 64, 68) : Color.rgb(221, 219, 207);
+        SELECTED = dark ? Color.rgb(40, 54, 60) : Color.rgb(235, 233, 221);
+        ERROR = dark ? Color.rgb(240, 140, 125) : Color.rgb(145, 52, 42);
+    }
+
+    /** "light", "dark" or anything else for "as the phone is set". */
+    private boolean wantsNight() {
+        String chosen = getSharedPreferences("atlas_native_ui", MODE_PRIVATE).getString("theme", "system");
+        if ("dark".equals(chosen)) return true;
+        if ("light".equals(chosen)) return false;
+        return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private void changeTheme(String value) {
+        if (state.busy) return;
+        state.prefs.edit().putString("theme", value).apply();
+        recreate();
+    }
     private static final int PDF_REQUEST = 401;
     private static final int CAMERA_REQUEST = 402;
     private static final int NOTIFY_REQUEST = 403;
@@ -189,6 +212,8 @@ public final class MainActivity extends Activity {
     private interface Success<T> { void accept(State state, T value); }
 
     @Override protected void onCreate(Bundle savedInstanceState) {
+        palette(wantsNight());
+        setTheme(night ? R.style.AtlasNativeThemeDark : R.style.AtlasNativeThemeLight);
         super.onCreate(savedInstanceState);
         try {
             if (processState == null) processState = new State(this);
@@ -202,8 +227,8 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         getWindow().setStatusBarColor(BACKGROUND);
         getWindow().setNavigationBarColor(BACKGROUND);
-        int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-        if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        int flags = night ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        if (Build.VERSION.SDK_INT >= 26 && !night) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         if (Build.VERSION.SDK_INT < 30) flags |= View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
         getWindow().getDecorView().setSystemUiVisibility(flags);
         if (Build.VERSION.SDK_INT >= 33) {
@@ -665,6 +690,7 @@ public final class MainActivity extends Activity {
                         +"• Обратный отсчёт до вылета и местное время в пункте назначения на экране «Сегодня».\n"
                         +"• Список дел «Перед поездкой» и личные заметки в конце экрана «Поездка».\n"
                         +"• Напоминание в день выезда из отеля.\n"
+                        +"• Тёмное оформление: «Настройки» → «Оформление».\n"
                         +"• Нет документа — «Добавить вручную»; для пробы — «Вставить пример билета».\n"
                         +"• Поездку можно открыть на втором телефоне, переименовать и отправить текстом.\n\n"
                         +"Нашли ошибку? «Настройки» → «Сообщить о проблеме».",
@@ -674,6 +700,7 @@ public final class MainActivity extends Activity {
                         +"• A countdown to departure and the local time at your destination on Today.\n"
                         +"• A “Before you go” checklist and private notes at the end of the Trip screen.\n"
                         +"• A reminder on the day of hotel check-out.\n"
+                        +"• Dark appearance: Settings → Appearance.\n"
                         +"• No document? Add manually; to try it out, Paste a sample ticket.\n"
                         +"• Open a trip on a second phone, rename it, or share it as text.\n\n"
                         +"Found a problem? Settings → Report a problem."))
@@ -993,7 +1020,7 @@ public final class MainActivity extends Activity {
             paragraph(tr("Пока нет подтверждённой последовательности мест. Atlas не будет придумывать маршрут.",
                     "No proven sequence of places yet. Atlas will not invent a route."));
         } else {
-            add(body,new JourneySketchView(this,locations),0,10);
+            add(body,new JourneySketchView(this,locations,INK,BACKGROUND,MUTED,SURFACE),0,10);
             paragraph(tr("Схема поездки, не географическая карта. Масштаб, расстояния и время движения не рассчитаны.",
                     "Schematic route, not a geographic map. Distances, scale and travel times are not calculated."));
             for(int i=0;i<locations.size();i++) {
@@ -1811,6 +1838,17 @@ public final class MainActivity extends Activity {
         languages.addView(russian,new LinearLayout.LayoutParams(0,dp(48),1));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMarginStart(dp(10));languages.addView(english,lp);
         add(body,languages,0,24);
+        section(tr("Оформление","Appearance"));
+        String theme=state.prefs.getString("theme","system");
+        boolean light="light".equals(theme),dark="dark".equals(theme);
+        LinearLayout themes=horizontal();
+        themes.addView(button(tr("Авто","Auto"),!light&&!dark,()->changeTheme("system")),new LinearLayout.LayoutParams(0,dp(48),1));
+        LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,dp(48),1);tp.setMarginStart(dp(8));
+        themes.addView(button(tr("Светлое","Light"),light,()->changeTheme("light")),tp);
+        tp=new LinearLayout.LayoutParams(0,dp(48),1);tp.setMarginStart(dp(8));
+        themes.addView(button(tr("Тёмное","Dark"),dark,()->changeTheme("dark")),tp);
+        add(body,themes,0,8);
+        add(body,text(tr("«Авто» следует настройке телефона.","Auto follows the phone's setting."),12,MUTED),0,24);
         section(tr("Поездки на этом телефоне","Trips on this phone"));
         paragraph(tr("Сохранено поездок: ","Saved trips: ")+state.trips.size());
         add(body,button(tr("Выбрать поездку","Choose trip"),false,this::showTripChooser),0,10);

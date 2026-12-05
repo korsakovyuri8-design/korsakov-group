@@ -237,3 +237,10 @@ trip deletion. Complete privacy/deployment and feature decisions before wider te
 - Version `0.5.2`, versionCode `16`.
 - Trip → "Notes": free text per trip (up to 2000 characters), saved as you type in the private preference file `atlas_notes`, removed with the trip, never sent to the server and not part of the shared summary.
 - Reminders gain "Hotel check-out today" at 08:00 phone time on the check-out date, with the check-out hour when the booking states one.
+
+## Atlas 0.5.3 — dark appearance (source only)
+
+- Version `0.5.3`, versionCode `17`.
+- Settings → Appearance: Auto (follows the phone), Light, Dark. The choice is kept in `atlas_native_ui` under `theme`.
+- The screen palette in `MainActivity` is a set of roles (ink, surface, line…) filled in `palette()` before any view is built; `AtlasNativeThemeDark` styles the window, system bars and dialogs, and `values-night` makes the launch theme dark on a dark phone.
+- Not verified on a device: colours were chosen for contrast by calculation only. Check every screen and the dialogs in the dark setting before release.
