@@ -2,6 +2,8 @@ import type { AtlasState } from "./domain";
 
 export const SESSION_KEY = "atlas.session";
 export const SNAPSHOT_KEY = "atlas.offline.v1";
+export const NOTES_KEY = "atlas.notes.v1";
+export const MAX_NOTES = 2000;
 let volatileToken: string | null = null;
 let persistent = true;
 let generation = 0;
@@ -68,8 +70,31 @@ export const session = {
     remove("localStorage", SESSION_KEY);
     remove("sessionStorage", SESSION_KEY);
     remove("localStorage", SNAPSHOT_KEY);
+    remove("localStorage", NOTES_KEY);
   },
 };
+
+/** The traveller's own notes for the trip this browser holds. They never leave the browser and are
+ *  bound to the trip's access key: another trip opened here does not see them. */
+export function tripNotes(): string {
+  const token = session.get();
+  if (!token) return "";
+  try {
+    const raw = read("localStorage", NOTES_KEY);
+    if (!raw || raw.length > MAX_NOTES * 8) return "";
+    const value = JSON.parse(raw);
+    return value?.token === token && typeof value.text === "string" ? value.text.slice(0, MAX_NOTES) : "";
+  } catch { return ""; }
+}
+
+export function saveTripNotes(text: string) {
+  const token = session.get();
+  if (!token || typeof window === "undefined") return;
+  try {
+    if (!text.trim()) remove("localStorage", NOTES_KEY);
+    else storage("localStorage")?.setItem(NOTES_KEY, JSON.stringify({ token, text: text.slice(0, MAX_NOTES) }));
+  } catch { /* blocked or full storage: the note stays on screen for this visit only */ }
+}
 export const hasPersistentStorage = () => {
   if (typeof window === "undefined") return true;
   try { const local = window.localStorage; local.getItem(SESSION_KEY); return persistent; } catch { return false; }

@@ -86,7 +86,7 @@ export const privacyCopy: Record<Language, PrivacyCopy> = {
     links: "Partner sites open when you choose a link. A partner URL may contain a fixed affiliate or campaign identifier. Atlas does not add your trip access key, ticket text or booking dates to these links. Once you open a partner site, that provider handles your visit and any information you submit under its own privacy policy. Atlas may receive a commission if you book through an affiliate link.",
     securityTitle: "Transport and access protection",
     security: [
-      "The public Atlas website and app communicate with the Atlas server over HTTPS. Server-side trip access uses a hash of the access key. The local trip snapshot is browser storage, not end-to-end encrypted storage.",
+      "The public Atlas website and app communicate with the Atlas server over HTTPS. Server-side trip access uses a hash of the access key. The local trip snapshot and any notes you type on the Trip page are browser storage, not end-to-end encrypted storage; notes are not sent to the server and are removed when you delete the trip here.",
       "This release serves its fonts from the Atlas website itself. Its current map view does not request external map tiles or device GPS location. An explicitly requested road-route calculation uses the service listed above.",
     ],
     retentionTitle: "Retention and expiry",
@@ -150,7 +150,7 @@ export const privacyCopy: Record<Language, PrivacyCopy> = {
     links: "Партнёрский сайт открывается, когда вы выбираете ссылку. В адресе могут быть фиксированные партнёрские параметры или идентификатор кампании. Atlas не добавляет к этим ссылкам ключ доступа к поездке, текст билета или даты бронирования. После перехода провайдер обрабатывает посещение и введённые вами сведения по своей политике. Atlas может получить комиссию за бронирование по партнёрской ссылке.",
     securityTitle: "Передача данных и защита доступа",
     security: [
-      "Общедоступный сайт и приложение Atlas передают данные серверу Atlas по HTTPS. На сервере для доступа к поездке хранится хэш ключа. Локальный снимок находится в хранилище браузера и не является хранилищем со сквозным шифрованием.",
+      "Общедоступный сайт и приложение Atlas передают данные серверу Atlas по HTTPS. На сервере для доступа к поездке хранится хэш ключа. Локальный снимок и заметки, которые вы вводите на странице поездки, находятся в хранилище браузера и не являются хранилищем со сквозным шифрованием; заметки не отправляются на сервер и удаляются, когда вы удаляете поездку здесь.",
       "Эта версия загружает шрифты с самого сайта Atlas. Текущее представление карты не запрашивает внешние картографические тайлы или GPS устройства. Расчёт автомобильного маршрута по вашему запросу использует указанный выше сервис.",
     ],
     retentionTitle: "Хранение и истечение доступа",

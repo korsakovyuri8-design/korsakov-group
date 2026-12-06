@@ -456,5 +456,8 @@
   "Remove": "Убрать",
   "Keep": "Оставить",
   "Atlas erases this entry and its documents from the trip, later change or cancellation notices included. It does not cancel the ticket or booking with the airline or hotel. To bring the entry back, import all of its documents again.": "Atlas сотрёт эту запись и её документы из поездки, включая более поздние уведомления об изменении или отмене. Сам билет или бронь у перевозчика или отеля это не отменяет. Чтобы вернуть запись, импортируйте заново все её документы.",
-  "The entry could not be removed. Refresh the trip and try again.": "Не удалось убрать запись. Обновите поездку и попробуйте ещё раз."
+  "The entry could not be removed. Refresh the trip and try again.": "Не удалось убрать запись. Обновите поездку и попробуйте ещё раз.",
+  "Notes": "Заметки",
+  "For example: meeting address, what to bring, who to call": "Например: адрес встречи, что взять с собой, кому позвонить",
+  "Notes are saved as you type and kept in this browser only, unencrypted. Do not write passwords or codes here.": "Заметки сохраняются сразу и хранятся только в этом браузере, без шифрования. Не записывайте сюда пароли и коды."
 }

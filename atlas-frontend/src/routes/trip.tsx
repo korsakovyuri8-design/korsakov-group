@@ -8,6 +8,7 @@ import { RoutePlanCard } from "@/components/atlas/RoutePlanCard";
 import { MobilityOptions } from "@/components/atlas/MobilityOptions";
 import { Timeline, kindIcon } from "@/components/atlas/Timeline";
 import { StatusTag, useAtlas } from "@/components/atlas/status";
+import { TripNotes } from "@/components/atlas/TripNotes";
 import type { ItemStatus } from "@/lib/atlas/domain";
 
 export const Route = createFileRoute("/trip")({
@@ -69,6 +70,7 @@ function TripPage() {
       <div className="mx-3 mt-8 md:mx-8">
         <Timeline items={trip.items} endNote={trip.items.length ? t("Nothing else is planned yet. Add another plan or booking when you're ready.") : undefined} />
       </div>
+      {trip.items.length > 0 && <TripNotes />}
     </div>
   );
 }
