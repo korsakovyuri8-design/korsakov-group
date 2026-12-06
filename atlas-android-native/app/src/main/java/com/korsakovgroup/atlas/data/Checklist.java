@@ -53,11 +53,21 @@ public final class Checklist {
         }
     }
 
-    /** Adds the set's items that are not listed yet; returns how many were added. */
+    /** Adds the set's items that are not listed yet; returns how many were added. An item already
+     *  listed in the other language (added before the language was switched) counts as listed. */
     public int addSet(int index, boolean ru) {
+        String[] names = readySet(index, ru), other = readySet(index, !ru);
         int added = 0;
-        for (String name : readySet(index, ru)) if (add(name)) added++;
+        for (int i = 0; i < names.length; i++) {
+            if (i < other.length && has(other[i])) continue;
+            if (add(names[i])) added++;
+        }
         return added;
+    }
+
+    private boolean has(String text) {
+        for (Item item : items) if (item.text.equalsIgnoreCase(text)) return true;
+        return false;
     }
 
     /** Reads a stored list; anything malformed yields null so the caller can start afresh. */

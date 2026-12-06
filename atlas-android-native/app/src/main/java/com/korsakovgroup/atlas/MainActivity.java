@@ -706,6 +706,7 @@ public final class MainActivity extends Activity {
                         +"• Краткая сводка поездки: сколько рейсов, отелей и ночей.\n"
                         +"• Когда поездка завершена, «Сегодня» предлагает открыть следующую.\n"
                         +"• Ошибочную запись можно убрать: «Детали» → «Убрать из поездки».\n"
+                        +"• «Настройки» → «Что умеет сервер сейчас»: включены ли фото, ИИ и статус рейса.\n"
                         +"• «Вся поездка — в календарь» одним файлом и выбор времени напоминания о вылете.\n"
                         +"• Нет документа — «Добавить вручную»; для пробы — «Вставить пример билета».\n"
                         +"• Поездку можно открыть на втором телефоне, переименовать и отправить текстом.\n\n"
@@ -721,6 +722,7 @@ public final class MainActivity extends Activity {
                         +"• A short trip overview: how many flights, hotels and nights.\n"
                         +"• When a trip is over, Today offers to open the next one.\n"
                         +"• A wrong entry can be removed: Details → Remove from trip.\n"
+                        +"• Settings → What the server can do now: whether photos, AI and flight status are on.\n"
                         +"• Whole trip to calendar as one file, and a choice of when the flight reminder comes.\n"
                         +"• No document? Add manually; to try it out, Paste a sample ticket.\n"
                         +"• Open a trip on a second phone, rename it, or share it as text.\n\n"
@@ -1352,6 +1354,27 @@ public final class MainActivity extends Activity {
         ScrollView scroller=new ScrollView(this); scroller.addView(content);
         shown[0]=new AlertDialog.Builder(this).setTitle(booking.title).setView(scroller)
                 .setPositiveButton(tr("Закрыть", "Close"),null).show();
+    }
+
+    /** Asks the server which optional features are switched on. Nothing about the traveller is sent. */
+    private void checkServer() {
+        if (state.busy) return;
+        final AtlasApi api=api();
+        final String old=tr("Сервер не сообщает о своих возможностях: на нём старая версия Atlas или этот адрес не открыт. Импорт текста и PDF от этого не зависит.",
+                "The server does not report its features: it runs an older Atlas or this address is not published. Importing text and PDF does not depend on it.");
+        work(tr("Спрашиваем сервер…","Asking the server…"),false,()->{
+            try { return (Object) api.capabilities(); }
+            catch (AtlasApi.ApiException refused) {
+                if (refused.status==404||refused.status==405) return old;
+                throw refused;
+            }
+        },(s,value)->{
+            MainActivity owner=s.owner.get();
+            if (owner==null||owner.isFinishing()||owner.isDestroyed()) return;
+            String body=value instanceof JSONObject?TripActions.capabilities((JSONObject) value,owner.ru()):String.valueOf(value);
+            new AlertDialog.Builder(owner).setTitle(owner.tr("Сервер Atlas","Atlas server")).setMessage(body)
+                    .setPositiveButton(owner.tr("Понятно","OK"),null).show();
+        });
     }
 
     private void confirmRemove(TripRecord record,TripPresentation.Booking booking) {
@@ -2000,6 +2023,9 @@ public final class MainActivity extends Activity {
                 Button choice=button(hours+tr(" ч"," h"),hours==lead,()->{
                     if (state.busy || !state.loaded) return;
                     Reminders.setFlightLead(this,hours);syncReminders(state);
+                    state.notice=tr("Напоминание о вылете придёт за "+hours+" ч. Если до ближайшего вылета осталось меньше, для него оно уже не придёт.",
+                            "The flight reminder will come "+hours+" h before. If the next departure is closer than that, it will not come for that flight.");
+                    state.noticeError=false;
                     state.keepScroll=true;redraw();state.keepScroll=false;
                 });
                 LinearLayout.LayoutParams cell=new LinearLayout.LayoutParams(0,dp(48),1);
@@ -2012,6 +2038,7 @@ public final class MainActivity extends Activity {
         paragraph(tr("Atlas хранит зашифрованную копию поездок на устройстве. Импорт и обновление используют сервер Atlas. Изменения бронирований не проверяются автоматически.",
                 "Atlas stores an encrypted copy of trips on this device. Importing and refreshing use the Atlas server. Booking changes are not checked automatically."));
         add(body,button(tr("Политика конфиденциальности","Privacy policy"),false,()->openExternal("https://atlas.korsakovgroup.com/privacy")),8,10);
+        add(body,button(tr("Что умеет сервер сейчас","What the server can do now"),false,this::checkServer),0,10);
         add(body,button(tr("Сообщить о проблеме или идее","Report a problem or idea"),false,this::reportProblem),0,18);
         String version="";
         try { version=getPackageManager().getPackageInfo(getPackageName(),0).versionName; } catch (Exception ignored) {}

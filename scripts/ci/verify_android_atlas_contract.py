@@ -21,7 +21,7 @@ def main():
                    ("android.webkit.WebView", "TrustedWebActivity", "CustomTabsIntent"))
     declared = set(re.findall(r'"(/demo/[^"]+)"', client_source))
     required = {"/demo/trip", "/demo/sample", "/demo/import", "/demo/import/pdf", "/demo/import/image", "/demo/reset",
-                "/demo/flight-status", "/demo/item/remove",
+                "/demo/flight-status", "/demo/item/remove", "/demo/capabilities",
                 "/demo/plan/role", "/demo/plan/date", "/demo/plan/stay-intent",
                 "/demo/plan/origin", "/demo/plan/arrival-time",
                 "/demo/plan/route", "/demo/plan/mobility"}
@@ -30,7 +30,7 @@ def main():
     routes={(r.path,method) for r in app.routes if isinstance(r, APIRoute)
             for method in r.methods}
     for endpoint in required:
-        expected_method="GET" if endpoint in ("/demo/trip", "/demo/sample") else "POST"
+        expected_method="GET" if endpoint in ("/demo/trip", "/demo/sample", "/demo/capabilities") else "POST"
         assert (endpoint,expected_method) in routes, (endpoint, expected_method)
     print(f"PASS: {len(required)} native endpoints exist with matching HTTP methods")
     print("PASS: native HTTPS/auth usage; no WebView/TWA in native client")

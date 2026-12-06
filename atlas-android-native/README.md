@@ -278,3 +278,10 @@ trip deletion. Complete privacy/deployment and feature decisions before wider te
 - Calendar file: an event's UID comes from the booking's key alone, so exporting again after a schedule change updates the event instead of adding a second one. The file is cleared when its trip is deleted or a booking removed, and an app lent an earlier export loses that access before a new file is written.
 - "This trip is over" is not shown while the trip holds anything Atlas cannot place on the clock: a stated plan, a stay without a check-out date, a time without a zone. A plan-only trip can be offered as the next one.
 - The removal dialog says that later change or cancellation notices are erased with the entry and must be imported again to restore it.
+
+## Atlas 0.6.2 — ask the server what is switched on (source only)
+
+- Version `0.6.2`, versionCode `23`.
+- Settings → "What the server can do now" (`AtlasApi.capabilities`, `GET /demo/capabilities`): shows whether photo/scan recognition, assisted reading and live flight status are on. An older server or an unpublished address is reported as such. Useful after a deployment and when a tester says "photo import does not work".
+- Changing the flight reminder time says that a departure closer than the chosen lead gets no second reminder.
+- A ready-made checklist set is not added twice after the language was switched.

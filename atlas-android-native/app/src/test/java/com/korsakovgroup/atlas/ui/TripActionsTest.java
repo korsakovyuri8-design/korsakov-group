@@ -226,6 +226,13 @@ public final class TripActionsTest {
         assertEquals("", TripActions.calendar(trip(flight("cancelled")), true, DEPARTS));
     }
 
+    @Test public void serverFeaturesAreReadWithoutGuessing() throws Exception {
+        JSONObject reply = new JSONObject().put("ocr", true).put("assist", false);
+        assertEquals("Фото и сканы: включено\nЧтение незнакомых документов с ИИ: выключено\n"
+                + "Живой статус рейса: сервер не сообщает (старая версия)", TripActions.capabilities(reply, true));
+        assertEquals("", TripActions.capabilities(null, false));
+    }
+
     @Test public void sharedSummaryLeavesOutBookingReferences() throws Exception {
         String text = TripActions.summary("Черногория", trip(flight("confirmed"), hotel()), true);
         assertTrue(text.startsWith("Черногория\nLondon → Kotor\n18–21 Oct 2026\n"));

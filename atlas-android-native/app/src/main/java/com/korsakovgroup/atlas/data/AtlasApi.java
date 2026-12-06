@@ -74,6 +74,12 @@ public final class AtlasApi {
                 language, null, false), session, false, language);
     }
 
+    /** What the server can do right now (text recognition, assisted reading, live flight status).
+     *  Sends nothing about the traveller; needs no trip. */
+    public JSONObject capabilities() throws IOException {
+        return request("GET", "/demo/capabilities", null, "application/json", null, defaultLanguage, null, false);
+    }
+
     /** A new server trip filled with Atlas's own fictional sample bookings; nothing is uploaded. */
     public Result sampleTrip() throws IOException {
         return result(request("GET", "/demo/sample", null, "application/json", null,

@@ -132,6 +132,24 @@ public final class TripActions {
         return last >= 0 && last + 12 * HOUR < now;
     }
 
+    /** Plain lines for what the server reports it can do; a field it does not mention reads as unknown. */
+    public static String capabilities(JSONObject reply, boolean ru) {
+        if (reply == null) return "";
+        String[][] rows = {
+                {"ocr", tr(ru, "Фото и сканы", "Photos and scans")},
+                {"assist", tr(ru, "Чтение незнакомых документов с ИИ", "Assisted (AI) reading of unfamiliar documents")},
+                {"flight_status", tr(ru, "Живой статус рейса", "Live flight status")}};
+        StringBuilder out = new StringBuilder();
+        for (String[] row : rows) {
+            Object value = reply.opt(row[0]);
+            String state = Boolean.TRUE.equals(value) ? tr(ru, "включено", "on")
+                    : Boolean.FALSE.equals(value) ? tr(ru, "выключено", "off")
+                    : tr(ru, "сервер не сообщает (старая версия)", "not reported (older server)");
+            out.append(out.length() == 0 ? "" : "\n").append(row[1]).append(": ").append(state);
+        }
+        return out.toString();
+    }
+
     /** The detailed item behind a booking card, by its canonical key. */
     public static JSONObject item(JSONObject trip, String key) {
         if (trip == null || key == null || key.isEmpty()) return null;

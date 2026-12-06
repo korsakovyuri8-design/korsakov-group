@@ -26,6 +26,7 @@ public final class ChecklistTest {
         assertEquals(0, list.addSet(0, true));
         assertEquals(10, list.items().size());
         assertEquals(0, list.addSet(9, true));
+        assertEquals(0, list.addSet(0, false));   // the same set in the other language adds nothing
         for (int i = 1; i < 4; i++) assertEquals(5, list.addSet(i, false));
     }
 
